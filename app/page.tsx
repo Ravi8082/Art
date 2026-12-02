@@ -6,7 +6,6 @@ import type { Metadata } from 'next'
 import { defaultHomepageContent, defaultHomepageHeroMedia, type HomepageHeroMedia } from '@/lib/homepage-content'
 
 export const metadata: Metadata = { alternates: { canonical: '/' } }
-export const dynamic = 'force-dynamic'
 
 type HomeEvent = {
   id: string
@@ -102,12 +101,21 @@ export default async function Page() {
   let homepageExhibitions: HomepageExhibitionAnnouncement[] = []
   let homepageMedia: HomepageMediaMap = {}
 
+  const supplementalDataPromise = Promise.allSettled([
+    getGuests(),
+    getArtistDirectory(),
+    getHomepageContent(),
+    getHomepageHighlights(),
+    getInvitedGuests('home'),
+    getPublishedAbout(),
+    getMediaPartners('home'),
+  ])
   const [eventsResult, mediaResult, contentResult, homepageExhibitionsResult, heroMediaResult] = await Promise.allSettled([
     fetch(`${apiBaseUrl}/api/events`, { next: { revalidate: 30 } }),
     fetch(`${apiBaseUrl}/api/homepage/media`, { next: { revalidate: 30 } }),
     fetch(`${apiBaseUrl}/api/content`, { next: { revalidate: 30 } }),
     fetch(`${apiBaseUrl}/api/homepage/exhibitions`, { next: { revalidate: 30 } }),
-    fetch(`${apiBaseUrl}/api/homepage`, { cache: 'no-store' }),
+    fetch(`${apiBaseUrl}/api/homepage`, { next: { revalidate: 30 } }),
   ])
   let content: SiteContent = { text: {}, artists: [], artworks: [] }
   let homepageHeroMedia: HomepageHeroMedia = defaultHomepageHeroMedia
@@ -179,15 +187,7 @@ export default async function Page() {
     console.error('[homepage] Could not connect to homepage exhibitions', homepageExhibitionsResult.reason)
   }
 
-  const [guestResult, artistDirectoryResult, homepageContentResult, homepageHighlightsResult, invitedGuestsResult, aboutResult, mediaPartnersResult] = await Promise.allSettled([
-    getGuests(),
-    getArtistDirectory(),
-    getHomepageContent(),
-    getHomepageHighlights(),
-    getInvitedGuests('home'),
-    getPublishedAbout(),
-    getMediaPartners('home'),
-  ])
+  const [guestResult, artistDirectoryResult, homepageContentResult, homepageHighlightsResult, invitedGuestsResult, aboutResult, mediaPartnersResult] = await supplementalDataPromise
   if (guestResult.status === 'rejected') console.error('[homepage] Could not load guests', guestResult.reason)
   if (artistDirectoryResult.status === 'rejected') console.error('[homepage] Could not load artist directory', artistDirectoryResult.reason)
   if (homepageContentResult.status === 'rejected') console.error('[homepage] Could not load homepage sections', homepageContentResult.reason)

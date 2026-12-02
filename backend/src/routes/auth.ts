@@ -12,6 +12,7 @@ import { createOtp, verifyOtp } from '../services/mailer.js'
 import { recordAudit } from '../services/audit.js'
 import { sessionVersionMatches } from '../services/session-version.js'
 import { createMobileSession, revokeMobileSession, rotateMobileSession } from '../services/mobile-session.js'
+import { enqueueUserNotification } from '../services/notifications.js'
 
 export const authRouter = Router()
 const registerSchema = z.object({ email: z.string().email().max(255), password: z.string().min(12).max(128), fullName: z.string().trim().min(2).max(160) })
@@ -199,10 +200,13 @@ async function requireLoginOtp(res: Response, user: { id: string; email: string;
     } catch (error) { next(error) }
   })
 
-  authRouter.post('/mobile/logout', async (req, res, next) => {
+  authRouter.post('/mobile/logout', requireAuth, async (req: AuthRequest, res, next) => {
     try {
-      const input = z.object({ refreshToken: z.string().regex(/^[A-Za-z0-9_-]{43}$/) }).parse(req.body)
-      await revokeMobileSession(input.refreshToken)
+      const input = z.object({
+        refreshToken: z.string().regex(/^[A-Za-z0-9_-]{43}$/).optional(),
+        installationId: z.string().uuid(),
+      }).parse(req.body)
+      await revokeMobileSession(req.user!.id, input.installationId, input.refreshToken)
       res.status(204).end()
     } catch (error) { next(error) }
   })
@@ -331,6 +335,21 @@ authRouter.post('/register-exhibitor', registrationLimit, async (req, res, next)
       await db.query('INSERT INTO user_roles(user_id,role_id) VALUES (?,?)', [id, role[0].id])
     })
     const mail = await createOtp(id, 'VERIFY_EMAIL', email)
+    try {
+      await enqueueUserNotification(pool, {
+        userId: id,
+        type: 'ARTIST_REGISTRATION_RECEIVED',
+        title: 'Your artist registration is received',
+        body: 'Verify your email address to continue setting up your Haat of Art artist account.',
+        data: { path: '/(tabs)/account' },
+        idempotencyKey: `artist-registration:${id}`,
+      })
+    } catch (error) {
+      console.error('Artist registration push notification could not be queued', {
+        userId: id,
+        error: error instanceof Error ? error.message : 'unknown',
+      })
+    }
     res.status(201).json({
       email,
       otpRequired: true,

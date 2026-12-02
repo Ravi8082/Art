@@ -171,7 +171,7 @@ export function trackAnalytics(type: AnalyticsEventType, pagePath: string, targe
     body: JSON.stringify(payload),
     keepalive: true,
   }).then((response) => {
-    if (!response.ok) console.warn('[analytics] Event could not be recorded')
+    if (!response.ok) console.warn('[analytics] Event could not be recorded', { status: response.status })
   }).catch(() => console.warn('[analytics] Analytics service is unavailable'))
 }
 

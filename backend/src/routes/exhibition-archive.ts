@@ -2,6 +2,7 @@ import crypto from 'node:crypto'
 import { raw, Router } from 'express'
 import { z } from 'zod'
 import { pool } from '../db/pool.js'
+import { cachePublic } from '../middleware/cache.js'
 import { requireAuth, requirePermission, requireRole, type AuthRequest } from '../middleware/auth.js'
 import { recordAudit } from '../services/audit.js'
 import { currentIndiaSqlDateTime, toIndiaSqlDateTime } from '../services/exhibition-schedule.js'
@@ -261,7 +262,7 @@ async function upcomingEditionsPayload(includeUnpublished = false) {
   }))
 }
 
-exhibitionArchiveRouter.get('/', async (_req, res, next) => {
+exhibitionArchiveRouter.get('/', cachePublic(30), async (_req, res, next) => {
   try {
     res.set('Cache-Control', 'no-store')
     res.json(await archivePayload())
@@ -270,7 +271,7 @@ exhibitionArchiveRouter.get('/', async (_req, res, next) => {
   }
 })
 
-exhibitionArchiveRouter.get('/upcoming', async (_req, res, next) => {
+exhibitionArchiveRouter.get('/upcoming', cachePublic(30), async (_req, res, next) => {
   try {
     res.set('Cache-Control', 'no-store')
     res.json(await upcomingEditionsPayload())

@@ -31,6 +31,17 @@ test('without BACKEND_API_URL no proxy is configured (local development talks to
   }])
 })
 
+test('local image optimization is enabled only for a loopback backend in development', async () => {
+  const { config: localDevConfig } = await load({ NODE_ENV: 'development' })
+  assert.equal(localDevConfig.images.dangerouslyAllowLocalIP, true)
+
+  const { config: remoteDevConfig } = await load({ NODE_ENV: 'development', BACKEND_API_URL: 'https://haat-backend.onrender.com' })
+  assert.equal(remoteDevConfig.images.dangerouslyAllowLocalIP, false)
+
+  const { config: productionLocalConfig } = await load({ NODE_ENV: 'production', BACKEND_API_URL: 'http://127.0.0.1:4000' })
+  assert.equal(productionLocalConfig.images.dangerouslyAllowLocalIP, false)
+})
+
 test('BACKEND_API_URL proxies /api/* to the backend, tolerating a trailing slash', async () => {
   for (const value of ['https://haat-backend.onrender.com', 'https://haat-backend.onrender.com/']) {
     const { rewrites } = await load({ BACKEND_API_URL: value })

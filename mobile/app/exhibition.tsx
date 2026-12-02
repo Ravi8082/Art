@@ -7,6 +7,8 @@ import { EventImage, HaatButton, HaatText as Text, MessageState, PageHeading, fo
 import { theme } from '@/constants/theme';
 import { api, Exhibition, getApiErrorMessage } from '@/lib/api';
 import { scheduleEventReminder } from '@/lib/event-reminders';
+import { registerPushDevice } from '@/lib/push-notifications';
+import { useSessionStore } from '@/store/session';
 
 type PassOffer = {
   slug: string;
@@ -21,6 +23,7 @@ type PassOffer = {
 export default function ExhibitionScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
+  const user = useSessionStore((state) => state.user);
   const [reminderMessage, setReminderMessage] = useState('');
   const exhibitions = useQuery({
     queryKey: ['event', id],
@@ -37,9 +40,17 @@ export default function ExhibitionScreen() {
     mutationFn: async () => {
       if (!exhibition) throw new Error('Exhibition details are unavailable.');
       const result = await scheduleEventReminder(exhibition);
-      return result.alreadyScheduled
+      const localMessage = result.alreadyScheduled
         ? 'A reminder is already scheduled for this exhibition.'
         : `Reminder scheduled for ${result.reminderDate.toLocaleString('en-IN')}.`;
+      if (!user) return `${localMessage} Sign in to enable 30-day and 24-hour push reminders.`;
+      try {
+        await registerPushDevice(user.id, true);
+        await api.post(`/notifications/events/${encodeURIComponent(exhibition.id)}/reminders`);
+        return `${localMessage} Push reminders are enabled for this exhibition.`;
+      } catch (error) {
+        throw new Error(`The local reminder is set, but push reminders could not be enabled: ${getApiErrorMessage(error)}`);
+      }
     },
     onSuccess: setReminderMessage,
     onError: (error) => setReminderMessage(getApiErrorMessage(error)),

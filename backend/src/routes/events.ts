@@ -9,10 +9,20 @@ import { announceEvent } from './newsletter.js'
 import { countAudience } from '../services/outbox.js'
 import rateLimit from '../services/rate-limit.js'
 import { cachePublic } from '../middleware/cache.js'
+import { cancelExhibitionReminderJobs, rescheduleExhibitionReminderJobs } from '../services/notifications.js'
+import { parseEventInstant } from '../services/event-time.js'
 
 export const eventsRouter = Router()
 const announceLimit = rateLimit({ windowMs: 60 * 60 * 1000, limit: 10, standardHeaders: true, legacyHeaders: false })
-const eventInput = z.object({ title: z.string().trim().min(2).max(255), description: z.string().trim().min(10), startsAt: z.coerce.date(), endsAt: z.coerce.date(), venue: z.string().trim().min(2).max(255), city: z.string().trim().max(500).default(''), state: z.string().trim().max(700).default(''), registrationDeadline: z.coerce.date().nullable().optional() }).refine((value) => value.endsAt > value.startsAt, 'End must be after start')
+const eventDateTime = z.string().trim().transform((value, context) => {
+  try {
+    return parseEventInstant(value)
+  } catch {
+    context.addIssue({ code: 'custom', message: 'Enter a valid event date and time.' })
+    return z.NEVER
+  }
+})
+const eventInput = z.object({ title: z.string().trim().min(2).max(255), description: z.string().trim().min(10), startsAt: eventDateTime, endsAt: eventDateTime, venue: z.string().trim().min(2).max(255), city: z.string().trim().max(500).default(''), state: z.string().trim().max(700).default(''), registrationDeadline: z.coerce.date().nullable().optional() }).refine((value) => value.endsAt > value.startsAt, 'End must be after start')
 const stallPlan = z.array(z.object({ stallTypeId: z.string().uuid(), count: z.coerce.number().int().min(0).max(500) })).max(20).default([])
 const stateStallPlan = z.array(z.object({
   state: z.string().trim().min(1).max(120),
@@ -32,7 +42,7 @@ eventsRouter.get('/', cachePublic(30), async (req, res, next) => {
     if (!pagination.success) return res.status(400).json({ error: 'Invalid event list query' })
     const { page, pageSize } = pagination.data
     const upcoming = pagination.data.upcoming === 'true'
-    const where = `WHERE e.status IN ('PUBLISHED','APPROVED')${upcoming ? ' AND e.ends_at>=NOW()' : ''}`
+    const where = `WHERE e.status IN ('PUBLISHED','APPROVED')${upcoming ? ' AND e.ends_at>=UTC_TIMESTAMP()' : ''}`
     const pageClause = isPaginated ? 'LIMIT ? OFFSET ?' : ''
     const [events] = await pool.query<any[]>(`
       SELECT e.id, e.slug, e.title, e.description, e.starts_at startsAt, e.ends_at endsAt,
@@ -271,10 +281,52 @@ eventsRouter.post('/:id/media', requireAuth, requirePermission('content:manage')
 })
 
 eventsRouter.patch('/:id/approve', requireAuth, requirePermission('events:approve'), async (req: AuthRequest, res, next) => { try { const [result] = await pool.query<any>('UPDATE events SET status=\'APPROVED\',approved_by=? WHERE id=? AND status=\'PENDING_APPROVAL\'', [req.user!.id, req.params.id]); if (!result.affectedRows) return res.status(409).json({ error: 'Event is not awaiting approval' }); res.json({ status: 'APPROVED' }) } catch (error) { next(error) } })
-eventsRouter.patch('/:id', requireAuth, requirePermission('events:edit'), async (req: AuthRequest, res, next) => { try { const value = eventInput.partial().parse(req.body); const fields = Object.entries(value); if (!fields.length) return res.status(400).json({ error: 'At least one field is required' }); const allowed = new Set(['title','description','startsAt','endsAt','venue','city','state','registrationDeadline']); const updates = fields.filter(([key]) => allowed.has(key)); if (!updates.length) return res.status(400).json({ error: 'No editable fields supplied' }); const set = updates.map(([key]) => `${key.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`)}=?`).join(','); const values = updates.map(([, value]) => value); const [result] = await pool.query<any>(`UPDATE events SET ${set}, status='PENDING_APPROVAL' WHERE id=? AND status NOT IN ('PUBLISHED')`, [...values, req.params.id]); if (!result.affectedRows) return res.status(409).json({ error: 'Event cannot be edited in its current state' }); res.json({ status: 'PENDING_APPROVAL' }) } catch (error) { next(error) } })
+eventsRouter.patch('/:id', requireAuth, requirePermission('events:edit'), async (req: AuthRequest, res, next) => {
+  try {
+    const eventId = z.string().uuid().parse(req.params.id)
+    const value = eventInput.partial().parse(req.body)
+    const fields = Object.entries(value)
+    if (!fields.length) return res.status(400).json({ error: 'At least one field is required' })
+    const allowed = new Set(['title', 'description', 'startsAt', 'endsAt', 'venue', 'city', 'state', 'registrationDeadline'])
+    const updates = fields.filter(([key]) => allowed.has(key))
+    if (!updates.length) return res.status(400).json({ error: 'No editable fields supplied' })
+    const set = updates.map(([key]) => `${key.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`)}=?`).join(',')
+    const values = updates.map(([, value]) => value)
+    const affectedRows = await withTransaction(async (db) => {
+      const [result] = await db.query<any>(
+        `UPDATE events SET ${set}, status='PENDING_APPROVAL' WHERE id=? AND status NOT IN ('PUBLISHED')`,
+        [...values, eventId],
+      )
+      if (result.affectedRows && updates.some(([key]) => key === 'startsAt')) {
+        await rescheduleExhibitionReminderJobs(db, eventId)
+      }
+      return result.affectedRows
+    })
+    if (!affectedRows) return res.status(409).json({ error: 'Event cannot be edited in its current state' })
+    res.json({ status: 'PENDING_APPROVAL' })
+  } catch (error) {
+    next(error)
+  }
+})
 
 eventsRouter.patch('/:id/publish', requireAuth, requirePermission('events:publish'), async (req, res, next) => { try { const [result] = await pool.query<any>('UPDATE events SET status=\'PUBLISHED\',published_at=NOW() WHERE id=? AND status=\'APPROVED\'', [req.params.id]); if (!result.affectedRows) return res.status(409).json({ error: 'Only approved events can be published' }); void announceEvent(String(req.params.id)).catch((error) => console.error('Event announcement failed', error)); res.json({ status: 'PUBLISHED' }) } catch (error) { next(error) } })
 
 eventsRouter.post('/:id/announce', requireAuth, requirePermission('events:publish'), announceLimit, async (req: AuthRequest, res, next) => { try { const outcome = await announceEvent(String(req.params.id), { force: true }); await pool.query('INSERT INTO audit_logs(actor_user_id,action,entity_type,entity_id,metadata) VALUES (?,?,?,?,?)', [req.user!.id, 'EVENT_ANNOUNCE_RESEND', 'event', String(req.params.id), JSON.stringify(outcome)]); res.json(outcome) } catch (error) { next(error) } })
 
-eventsRouter.patch('/:id/archive', requireAuth, requirePermission('events:publish'), async (req, res, next) => { try { const [result] = await pool.query<any>(`UPDATE events SET status='REJECTED' WHERE id=? AND status='PUBLISHED'`, [req.params.id]); if (!result.affectedRows) return res.status(409).json({ error: 'Only published events can be archived' }); res.json({ status: 'REJECTED' }) } catch (error) { next(error) } })
+eventsRouter.patch('/:id/archive', requireAuth, requirePermission('events:publish'), async (req: AuthRequest, res, next) => {
+  try {
+    const eventId = z.string().uuid().parse(req.params.id)
+    const archived = await withTransaction(async (db) => {
+      const [result] = await db.query<any>(
+        `UPDATE events SET status='REJECTED' WHERE id=? AND status='PUBLISHED'`,
+        [eventId],
+      )
+      if (result.affectedRows) await cancelExhibitionReminderJobs(db, eventId)
+      return result.affectedRows
+    })
+    if (!archived) return res.status(409).json({ error: 'Only published events can be archived' })
+    res.json({ status: 'REJECTED' })
+  } catch (error) {
+    next(error)
+  }
+})

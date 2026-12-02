@@ -2,6 +2,7 @@ import crypto from 'node:crypto'
 import { raw, Router } from 'express'
 import { z } from 'zod'
 import { pool, withTransaction } from '../db/pool.js'
+import { cachePublic } from '../middleware/cache.js'
 import { requireAuth, requirePermission, type AuthRequest } from '../middleware/auth.js'
 import { supportedMediaTypes } from '../services/media-validation.js'
 import { recordAudit } from '../services/audit.js'
@@ -44,11 +45,15 @@ const feedbackSelect = (nameHiddenGuests: boolean) => `
          f.sort_order, f.active
   FROM guest_feedback f LEFT JOIN guests g ON g.id = f.guest_id${nameHiddenGuests ? '' : ' AND g.active = 1'}`
 
-guestsRouter.get('/', async (_req, res, next) => {
+guestsRouter.get('/', cachePublic(30), async (_req, res, next) => {
   try {
-    const [guests] = await pool.query<any[]>(`${guestSelect} WHERE g.active = 1 ORDER BY g.sort_order, g.name`)
-    const [feedback] = await pool.query<any[]>(`${feedbackSelect(false)} WHERE f.active = 1 ORDER BY f.sort_order, f.id`)
-    const google = await getGoogleReviews()
+    const [guestResult, feedbackResult, google] = await Promise.all([
+      pool.query<any[]>(`${guestSelect} WHERE g.active = 1 ORDER BY g.sort_order, g.name`),
+      pool.query<any[]>(`${feedbackSelect(false)} WHERE f.active = 1 ORDER BY f.sort_order, f.id`),
+      getGoogleReviews(),
+    ])
+    const [guests] = guestResult
+    const [feedback] = feedbackResult
     res.json({ guests: guests.map(guestRow), feedback: [...feedback.map(feedbackRow), ...google] })
   } catch (error) { next(error) }
 })

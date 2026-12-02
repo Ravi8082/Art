@@ -5,7 +5,7 @@ services:
     name: haat-backend
     runtime: node
     plan: free
-    region: singapore # same region as the Aiven service (DigitalOcean sgp)
+    region: singapore # Choose a region near the selected database provider.
     rootDir: backend
     # --include=dev: NODE_ENV=production would otherwise skip TypeScript, which the build needs.
     buildCommand: npm ci --include=dev && npm run build
@@ -42,12 +42,76 @@ services:
         sync: false
       - key: DB_SSL
         value: "true"
-      # Contents of the Aiven CA certificate (ca.pem). Verification stays on.
+      - key: DB_SSL_MODE
+        value: required
+      # Optional provider CA certificate (PEM). System trust roots are used when omitted.
       - key: DB_SSL_CA_PEM
         sync: false
-      # Aiven's plan allows 46 connections in total.
+      # Per-process pool maximum; calculate the total across all replicas for the selected DB provider.
       - key: DB_POOL_SIZE
         value: "10"
+      - key: DB_POOL_MAX_IDLE
+        value: "5"
+      - key: DB_POOL_IDLE_TIMEOUT_MS
+        value: "60000"
+      - key: DB_QUEUE_LIMIT
+        value: "200"
+      - key: DB_CONNECT_TIMEOUT_MS
+        value: "10000"
+      - key: REDIS_CONNECT_TIMEOUT_MS
+        value: "5000"
+      - key: PUBLIC_CACHE_MAX_TTL_SECONDS
+        value: "60"
       # No real email or WhatsApp is sent until you set MAIL_MODE=brevo + BREVO_* / WHATSAPP_* yourself.
       - key: MAIL_MODE
         value: log
+      # Required when Expo Push Security is enabled for the EAS project.
+      - key: EXPO_ACCESS_TOKEN
+        sync: false
+      - key: PUSH_WORKER
+        value: "off"
+  - type: worker
+    name: haat-push-worker
+    runtime: node
+    plan: starter
+    numInstances: 1
+    region: singapore
+    rootDir: backend
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm run start:push-worker
+    autoDeploy: false
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NODE_ENV
+        value: production
+      - key: DB_HOST
+        sync: false
+      - key: DB_PORT
+        sync: false
+      - key: DB_NAME
+        value: defaultdb
+      - key: DB_USER
+        sync: false
+      - key: DB_PASSWORD
+        sync: false
+      - key: DB_SSL
+        value: "true"
+      - key: DB_SSL_MODE
+        value: required
+      - key: DB_SSL_CA_PEM
+        sync: false
+      - key: DB_POOL_SIZE
+        value: "5"
+      - key: DB_POOL_MAX_IDLE
+        value: "5"
+      - key: DB_POOL_IDLE_TIMEOUT_MS
+        value: "60000"
+      - key: DB_QUEUE_LIMIT
+        value: "100"
+      - key: DB_CONNECT_TIMEOUT_MS
+        value: "10000"
+      - key: EXPO_ACCESS_TOKEN
+        sync: false
+      - key: PUSH_WORKER
+        value: "on"

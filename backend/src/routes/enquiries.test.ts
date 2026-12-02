@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import '../test-utils/close-pool.js'
 import { newRefCode } from './enquiries.js'
 
 test('contact references use the THOA year-based public format', () => {

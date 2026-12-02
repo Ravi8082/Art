@@ -57,7 +57,7 @@ export default function PostScreen() {
   const [description, setDescription] = useState('');
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
-  useRefreshOnFocus('post');
+  useRefreshOnFocus('artist-profile');
 
   useEffect(() => {
     setDisplayName((current) => current || user?.fullName || '');

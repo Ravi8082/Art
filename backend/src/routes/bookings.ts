@@ -2,11 +2,14 @@ import crypto from 'node:crypto'
 import { raw, Router } from 'express'
 import { z } from 'zod'
 import { pool, withTransaction } from '../db/pool.js'
+import { cachePublic } from '../middleware/cache.js'
 import { requireAuth, requirePermission, type AuthRequest } from '../middleware/auth.js'
 import { queueEmail } from '../services/mailer.js'
 import { recordAudit } from '../services/audit.js'
 import { paymentModeFor } from '../services/payment-mode.js'
 import { storeAsset } from './about.js'
+import { enqueueUserNotification } from '../services/notifications.js'
+import { parseEventInstant } from '../services/event-time.js'
 
 export const bookingsRouter = Router()
 
@@ -37,14 +40,43 @@ function isActiveStallDuplicate(error: unknown) {
     && /uq_active_stall_(hold|booking)|uq_active_selection_user/.test(error.message)
 }
 
-type Queryable = { query: (sql: string, params?: unknown[]) => Promise<unknown> }
+type Queryable = { query: (sql: string, params?: unknown[]) => Promise<any> }
 
-async function notify(db: Queryable, entry: { applicationId?: string; bookingId?: string; email: string; type: string; subject: string; text: string }) {
+async function notify(db: Queryable, entry: {
+  applicationId?: string
+  bookingId?: string
+  userId?: string
+  eventId?: string
+  email: string
+  type: string
+  subject: string
+  text: string
+}) {
   await db.query('INSERT INTO notification_logs(id,application_id,booking_id,recipient_email,type,subject,status) VALUES (?,?,?,?,?,?,?)',
     [crypto.randomUUID(), entry.applicationId ?? null, entry.bookingId ?? null, entry.email, entry.type, entry.subject, 'QUEUED'])
   const sent = await queueEmail(entry.email, entry.subject, entry.text)
   await db.query('UPDATE notification_logs SET status=? WHERE application_id<=>? AND booking_id<=>? AND type=? ORDER BY created_at DESC LIMIT 1',
     [sent.delivered ? 'SENT' : 'FAILED', entry.applicationId ?? null, entry.bookingId ?? null, entry.type])
+  if (entry.userId) {
+    try {
+      await enqueueUserNotification(db, {
+        userId: entry.userId,
+        type: entry.type,
+        title: entry.subject,
+        body: entry.applicationId
+          ? 'There is an update about your exhibitor application. Sign in to view the latest status.'
+          : 'There is an update about your stall booking. Sign in to view the latest status.',
+        data: { path: '/(tabs)/account', ...(entry.eventId ? { eventId: entry.eventId } : {}) },
+        idempotencyKey: `${entry.type}:${entry.applicationId ?? entry.bookingId}`,
+      })
+    } catch (error) {
+      console.error('Booking push notification could not be queued', {
+        bookingId: entry.bookingId,
+        applicationId: entry.applicationId,
+        error: error instanceof Error ? error.message : 'unknown',
+      })
+    }
+  }
 }
 
 // ---------- shared selectors ----------
@@ -93,7 +125,7 @@ const exhibitionSelect = `
                AND h.booking_id IS NULL AND h.released_at IS NULL AND h.expires_at>NOW())) availableStalls,
          (SELECT COUNT(*) FROM stalls s WHERE s.event_id = e.id) totalStalls
   FROM events e
-  WHERE e.status IN ('PUBLISHED','APPROVED') AND e.ends_at >= NOW()`
+  WHERE e.status IN ('PUBLISHED','APPROVED') AND e.ends_at >= UTC_TIMESTAMP()`
 
 const floorPlanExhibitions = [
   {
@@ -263,23 +295,28 @@ bookingsRouter.get('/exhibitions', async (_req, res, next) => {
   try { res.json(await exhibitionsWithMedia()) } catch (error) { next(error) }
 })
 
-bookingsRouter.get('/exhibit-info', async (_req, res, next) => {
+bookingsRouter.get('/exhibit-info', cachePublic(30), async (_req, res, next) => {
   try {
-    const [types] = await pool.query<any[]>('SELECT id, code, name, category, width_m widthM, depth_m depthM, price, tax_rate taxRate, includes FROM stall_types WHERE active = 1 ORDER BY sort_order, price')
-    const [[window]] = await pool.query<any[]>(`SELECT MIN(starts_at) startsAt, MAX(ends_at) endsAt, COUNT(*) upcoming FROM events
-      WHERE status IN ('PUBLISHED','APPROVED') AND ends_at >= NOW()`)
-    const [[stats]] = await pool.query<any[]>(`SELECT
+    const [typesResult, windowResult, statsResult] = await Promise.all([
+      pool.query<any[]>('SELECT id, code, name, category, width_m widthM, depth_m depthM, price, tax_rate taxRate, includes FROM stall_types WHERE active = 1 ORDER BY sort_order, price'),
+      pool.query<any[]>(`SELECT MIN(starts_at) startsAt, MAX(ends_at) endsAt, COUNT(*) upcoming FROM events
+        WHERE status IN ('PUBLISHED','APPROVED') AND ends_at >= UTC_TIMESTAMP()`),
+      pool.query<any[]>(`SELECT
       (SELECT COUNT(*) FROM events WHERE status IN ('PUBLISHED','APPROVED')) events,
       (SELECT COUNT(*) FROM stall_bookings WHERE status='CONFIRMED') stallsBooked,
       (SELECT COUNT(*) FROM event_registrations WHERE status='REGISTERED') visitors,
       (SELECT COUNT(*) FROM artist_profiles WHERE status='APPROVED') artists,
-      (SELECT COUNT(*) FROM stalls s JOIN events e ON e.id=s.event_id WHERE e.status IN ('PUBLISHED','APPROVED') AND e.ends_at>=NOW() AND s.status='AVAILABLE'
+      (SELECT COUNT(*) FROM stalls s JOIN events e ON e.id=s.event_id WHERE e.status IN ('PUBLISHED','APPROVED') AND e.ends_at>=UTC_TIMESTAMP() AND s.status='AVAILABLE'
         AND NOT EXISTS (SELECT 1 FROM stall_bookings b WHERE b.stall_id=s.id AND
           (b.status IN ('CONFIRMED','REFUND_PENDING') OR (b.status='PAYMENT_PENDING' AND EXISTS (
             SELECT 1 FROM stall_holds h WHERE h.booking_id=b.id AND h.released_at IS NULL AND h.expires_at>NOW()))))
         AND NOT EXISTS (SELECT 1 FROM stall_holds h WHERE h.stall_id=s.id AND h.booking_id IS NULL
           AND h.released_at IS NULL AND h.expires_at>NOW())) openStalls`)
-    res.json({ stallTypes: types, window, stats })
+    ])
+    const [types] = typesResult
+    const [windowRows] = windowResult
+    const [statsRows] = statsResult
+    res.json({ stallTypes: types, window: windowRows[0], stats: statsRows[0] })
   } catch (error) { next(error) }
 })
 
@@ -574,7 +611,7 @@ bookingsRouter.post('/applications', ...artist, async (req: AuthRequest, res, ne
 
       const [events] = await db.query<any[]>(
         `SELECT id, title FROM events WHERE id=? AND status IN ('PUBLISHED','APPROVED')
-         AND (registration_deadline IS NULL OR registration_deadline > NOW()) FOR UPDATE`,
+         AND (registration_deadline IS NULL OR registration_deadline > UTC_TIMESTAMP()) FOR UPDATE`,
         [input.eventId])
       if (!events[0]) return fail(409, 'Exhibition is not open for registration')
 
@@ -640,7 +677,8 @@ bookingsRouter.post('/applications', ...artist, async (req: AuthRequest, res, ne
           [id, input.stallHoldId, req.user!.id])
       }
       await notify(db, {
-        applicationId: id, email: applicant.email, type: 'application_submitted',
+        applicationId: id, userId: req.user!.id, eventId: input.eventId,
+        email: applicant.email, type: 'application_submitted',
         subject: `Application ${applicationRef} received — The Haat of Art`,
         text: `We received your exhibitor application ${applicationRef} for ${events[0].title}. Our team will review it and email you the outcome.`,
       })
@@ -883,7 +921,7 @@ bookingsRouter.post('/bookings/:id/cancel', ...artist, async (req: AuthRequest, 
       await db.query('UPDATE stall_holds SET released_at = NOW() WHERE booking_id = ? AND released_at IS NULL', [bookingId])
       const [users] = await db.query<any[]>('SELECT email FROM users WHERE id = ?', [req.user!.id])
       await notify(db, {
-        bookingId, email: users[0].email, type: 'booking_cancelled',
+        bookingId, userId: req.user!.id, email: users[0].email, type: 'booking_cancelled',
         subject: `Booking ${booking.bookingRef} cancelled — The Haat of Art`,
         text: `Your booking ${booking.bookingRef} was cancelled before payment.`,
       })
@@ -942,7 +980,7 @@ bookingsRouter.post('/payments/webhook', async (req, res, next) => {
         [crypto.randomUUID(), booking.id, invoiceNo, booking.base_amount, booking.tax_amount, booking.currency])
       const [user] = await db.query<any[]>('SELECT email FROM users WHERE id = ?', [booking.user_id])
       await notify(db, {
-        bookingId: booking.id, email: user[0].email, type: 'booking_confirmed',
+        bookingId: booking.id, userId: booking.user_id, email: user[0].email, type: 'booking_confirmed',
         subject: `Booking ${booking.booking_ref} confirmed — The Haat of Art`,
         text: `Your stall booking ${booking.booking_ref} is confirmed. Invoice ${invoiceNo}. Total paid ${booking.total_amount} ${booking.currency}.`,
       })
@@ -1086,7 +1124,8 @@ bookingsRouter.put('/admin/applications/:id/decision', ...manage, async (req: Au
       await db.query('UPDATE exhibition_applications SET status=?, admin_notes=?, reviewed_by=?, reviewed_at=NOW() WHERE id=?',
         [nextStatus, input.notes ?? app.admin_notes, req.user!.id, app.id])
       await notify(db, {
-        applicationId: app.id, email: app.email, type: `application_${nextStatus.toLowerCase()}`,
+        applicationId: app.id, userId: app.user_id, eventId: app.event_id,
+        email: app.email, type: `application_${nextStatus.toLowerCase()}`,
         subject: `Application ${app.application_ref} ${subject} — The Haat of Art`,
         text: `Your application ${app.application_ref} for ${app.eventTitle} ${subject}.${input.notes ? `\n\nNote from the team: ${input.notes}` : ''}`,
       })
@@ -1152,6 +1191,21 @@ async function settlePayment(paymentId: string, verifierId: string | null, mode:
     if (payment.status !== 'PENDING') return fail(409, `Payment is already ${payment.status.toLowerCase()}`)
     if (mode === 'reject') {
       await db.query(`UPDATE payments SET status='REJECTED', verified_by=?, verified_at=NOW() WHERE id=?`, [verifierId, payment.id])
+      const [[booking]] = await db.query<any[]>(
+        `SELECT b.id,b.user_id userId,b.booking_ref bookingRef,u.email
+         FROM stall_bookings b JOIN users u ON u.id=b.user_id WHERE b.id=?`,
+        [payment.booking_id],
+      )
+      if (booking) {
+        await notify(db, {
+          bookingId: booking.id,
+          userId: booking.userId,
+          email: booking.email,
+          type: 'payment_rejected',
+          subject: `Payment update for booking ${booking.bookingRef} — The Haat of Art`,
+          text: `We could not verify the payment for your stall booking ${booking.bookingRef}. Please contact the event team for assistance.`,
+        })
+      }
       await recordAudit(verifierId, 'payment.reject', 'payment', payment.id, { bookingId: payment.booking_id })
       return done({ id: payment.id, paymentStatus: 'REJECTED' })
     }
@@ -1172,7 +1226,7 @@ async function settlePayment(paymentId: string, verifierId: string | null, mode:
       [crypto.randomUUID(), booking.id, invoiceNo, booking.base_amount, booking.tax_amount, booking.currency])
     const [user] = await db.query<any[]>('SELECT email FROM users WHERE id = ?', [booking.user_id])
     await notify(db, {
-      bookingId: booking.id, email: user[0].email, type: 'booking_confirmed',
+      bookingId: booking.id, userId: booking.user_id, email: user[0].email, type: 'booking_confirmed',
       subject: `Booking ${booking.booking_ref} confirmed — The Haat of Art`,
       text: `Your stall booking ${booking.booking_ref} is confirmed. Invoice ${invoiceNo}. Total paid ${booking.total_amount} ${booking.currency}.`,
     })
@@ -1218,7 +1272,7 @@ bookingsRouter.post('/admin/bookings/:id/cancel', ...manage, async (req: AuthReq
       await db.query(`UPDATE payments SET status='FAILED' WHERE booking_id = ? AND status='PENDING'`, [booking.id])
       const [user] = await db.query<any[]>('SELECT email FROM users WHERE id = ?', [booking.user_id])
       await notify(db, {
-        bookingId: booking.id, email: user[0].email, type: 'booking_cancelled',
+        bookingId: booking.id, userId: booking.user_id, email: user[0].email, type: 'booking_cancelled',
         subject: `Booking ${booking.booking_ref} ${input.refund ? 'cancelled — refund queued' : 'cancelled'} — The Haat of Art`,
         text: `Your booking ${booking.booking_ref} was cancelled. Reason: ${input.reason}.${input.refund ? `\n\nA refund of ${booking.total_amount} ${booking.currency} has been queued and will reach your account in 5-7 working days.` : ''}`,
       })
@@ -1242,7 +1296,7 @@ bookingsRouter.post('/admin/bookings/:id/refund-complete', ...manage, async (req
       await db.query(`UPDATE payments SET status='REFUNDED' WHERE booking_id = ? AND status='VERIFIED'`, [booking.id])
       const [user] = await db.query<any[]>('SELECT email FROM users WHERE id = ?', [booking.user_id])
       await notify(db, {
-        bookingId: booking.id, email: user[0].email, type: 'booking_refunded',
+        bookingId: booking.id, userId: booking.user_id, email: user[0].email, type: 'booking_refunded',
         subject: `Refund completed for booking ${booking.booking_ref} — The Haat of Art`,
         text: `Your refund of ${booking.total_amount} ${booking.currency} for booking ${booking.booking_ref} has been processed.`,
       })
@@ -1428,7 +1482,7 @@ bookingsRouter.post('/admin/seed-floor-plans', ...manage, async (req: AuthReques
             (id, title, slug, description, starts_at, ends_at, venue, city, state, registration_deadline, status, created_by, approved_by, published_at)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 'PUBLISHED', ?, ?, NOW())`,
         [eventId, exhibition.title, slug, `Join artists and collectors at The Haat of Art in ${exhibition.city}.`,
-          exhibition.startsAt, exhibition.endsAt, exhibition.venue, exhibition.city, exhibition.state, req.user!.id, req.user!.id])
+          parseEventInstant(exhibition.startsAt), parseEventInstant(exhibition.endsAt), exhibition.venue, exhibition.city, exhibition.state, req.user!.id, req.user!.id])
         eventIds.push(eventId)
         createdEvents += 1
       }

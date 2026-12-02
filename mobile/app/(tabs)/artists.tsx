@@ -12,7 +12,7 @@ import { useRefreshOnFocus } from '@/lib/query-refresh';
 export default function ArtistsScreen() {
   const router = useRouter();
   const [favoriteArtistIds, setFavoriteArtistIds] = useState<string[]>([]);
-  useRefreshOnFocus('artists');
+  useRefreshOnFocus('gallery');
 
   const artists = useQuery({
     queryKey: ['gallery', 'artists'],

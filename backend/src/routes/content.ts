@@ -5,7 +5,9 @@ import { z } from 'zod'
 import { pool } from '../db/pool.js'
 import { requireAuth, requirePermission, type AuthRequest } from '../middleware/auth.js'
 import { hasValidMediaSignature, supportedMediaTypes } from '../services/media-validation.js'
+import { cachePublic } from '../middleware/cache.js'
 import { queueEmail } from '../services/mailer.js'
+import { enqueueNotificationsForEmails } from '../services/notifications.js'
 import { insertEnquiry, notifyEnquiryCreation } from './enquiries.js'
 import { notifyNewsletterSubscribers } from './newsletter.js'
 
@@ -41,7 +43,7 @@ function header(req: AuthRequest, name: string) {
   try { return decodeURIComponent(value) } catch { return value }
 }
 
-contentRouter.get('/', async (_req, res, next) => {
+contentRouter.get('/', cachePublic(30), async (_req, res, next) => {
   try {
     const [textRows] = await pool.query<any[]>('SELECT content_key k, content_value v FROM site_content')
     const [artists] = await pool.query<any[]>('SELECT id, name, city, bio, photo_mime IS NOT NULL hasPhoto FROM artists ORDER BY created_at, id')
@@ -149,7 +151,7 @@ contentRouter.delete('/artworks/:id', ...manage, async (req: AuthRequest, res, n
   } catch (error) { next(error) }
 })
 
-contentRouter.get('/blog', async (_req, res, next) => {
+contentRouter.get('/blog', cachePublic(30), async (_req, res, next) => {
   try {
     const [rows] = await pool.query<any[]>("SELECT id, title, excerpt, author, cover_mime IS NOT NULL hasCover, (SELECT m.id FROM blog_media m WHERE m.post_id = blog_posts.id AND m.media_type='IMAGE' ORDER BY m.created_at LIMIT 1) firstImageId, published_at publishedAt FROM blog_posts WHERE status='APPROVED' ORDER BY published_at DESC, id")
     res.json({ posts: rows.map(blogSummary) })
@@ -212,7 +214,7 @@ contentRouter.get('/blog/admin/media/:mediaId', ...blogPublish, async (req: Auth
   try { await sendBlogMedia(req, res, String(req.params.mediaId), false) } catch (error) { next(error) }
 })
 
-contentRouter.get('/blog/:id', async (req, res, next) => {
+contentRouter.get('/blog/:id', cachePublic(30), async (req, res, next) => {
   try {
     const [rows] = await pool.query<any[]>("SELECT id, title, excerpt, body, author, cover_mime IS NOT NULL hasCover, (SELECT m.id FROM blog_media m WHERE m.post_id = blog_posts.id AND m.media_type='IMAGE' ORDER BY m.created_at LIMIT 1) firstImageId, published_at publishedAt FROM blog_posts WHERE id=? AND status='APPROVED'", [req.params.id])
     if (!rows[0]) return res.status(404).json({ error: 'Post not found' })
@@ -247,6 +249,22 @@ contentRouter.post('/blog/submissions', blogSubmissionLimit, async (req, res, ne
       [id, input.title, input.excerpt, input.body, input.author, input.email, crypto.createHash('sha256').update(uploadToken).digest('hex')],
     )
     res.status(201).json({ id, status: 'PENDING', uploadToken })
+  } catch (error) { next(error) }
+})
+
+contentRouter.get('/blog/submissions/:id/status', requireAuth, async (req: AuthRequest, res, next) => {
+  try {
+    const id = z.string().uuid().parse(req.params.id)
+    const [rows] = await pool.query<any[]>(
+      `SELECT p.id,p.title,p.status,p.review_note reviewNote,
+              p.submitted_at submittedAt,p.reviewed_at reviewedAt
+       FROM blog_posts p
+       JOIN users u ON LOWER(u.email)=LOWER(p.submitter_email)
+       WHERE p.id=? AND u.id=?`,
+      [id, req.user!.id],
+    )
+    if (!rows[0]) return res.status(404).json({ error: 'Blog submission not found' })
+    res.json(rows[0])
   } catch (error) { next(error) }
 })
 
@@ -316,6 +334,28 @@ contentRouter.patch('/blog/:id/review', ...blogPublish, async (req: AuthRequest,
       emailStatus = delivery.delivered ? 'SENT' : delivery.reason === 'SMTP not configured' ? 'NOT_CONFIGURED' : 'FAILED'
     } catch (error) {
       console.error('Blog moderation email failed', { postId: post.id, error })
+    }
+
+    try {
+      await enqueueNotificationsForEmails([post.email], {
+        type: `BLOG_${input.decision}`,
+        title: input.decision === 'APPROVED' ? 'Your blog post is approved' : 'Your blog post was not approved',
+        body: input.decision === 'APPROVED'
+          ? `“${post.title}” is now published.`
+          : `There is a review update for “${post.title}”. Sign in to view the details.`,
+        data: {
+          path: input.decision === 'APPROVED'
+            ? `/blog/${encodeURIComponent(post.id)}`
+            : `/blog/submission-status?id=${encodeURIComponent(post.id)}`,
+          blogId: post.id,
+        },
+        idempotencyKey: `blog-review:${post.id}:${input.decision}`,
+      })
+    } catch (error) {
+      console.error('Blog moderation push notification could not be queued', {
+        postId: post.id,
+        error: error instanceof Error ? error.message : 'unknown',
+      })
     }
 
     if (input.decision === 'APPROVED') {

@@ -71,9 +71,46 @@ export async function rotateMobileSession(refreshToken: string) {
   })
 }
 
-export async function revokeMobileSession(refreshToken: string) {
-  await pool.query(
-    'UPDATE refresh_sessions SET revoked_at=NOW() WHERE token_hash=? AND revoked_at IS NULL',
-    [hashMobileRefreshToken(refreshToken)],
+type SessionRevocationConnection = {
+  query: (sql: string, parameters?: unknown[]) => Promise<any>
+}
+
+export async function revokeMobileSessionOnConnection(
+  connection: SessionRevocationConnection,
+  userId: string,
+  installationId: string,
+  refreshToken?: string,
+) {
+  if (refreshToken) {
+    const [sessions] = await connection.query(
+      'SELECT id,user_id userId FROM refresh_sessions WHERE token_hash=? FOR UPDATE',
+      [hashMobileRefreshToken(refreshToken)],
+    )
+    const session = sessions[0]
+    if (session?.userId === userId) {
+      await connection.query(
+        'UPDATE refresh_sessions SET revoked_at=UTC_TIMESTAMP() WHERE id=? AND revoked_at IS NULL',
+        [session.id],
+      )
+    }
+  }
+
+  await connection.query(
+    `UPDATE push_deliveries d
+     JOIN push_devices p ON p.id=d.device_id
+     SET d.status='FAILED',d.claim_token=NULL,d.locked_until=NULL,
+         d.last_error='Push device was signed out'
+     WHERE p.user_id=? AND p.installation_id=? AND d.status IN ('QUEUED','SENDING','ACCEPTED')`,
+    [userId, installationId],
+  )
+  await connection.query(
+    'UPDATE push_devices SET active=0 WHERE user_id=? AND installation_id=?',
+    [userId, installationId],
+  )
+}
+
+export async function revokeMobileSession(userId: string, installationId: string, refreshToken?: string) {
+  await withTransaction((connection) =>
+    revokeMobileSessionOnConnection(connection, userId, installationId, refreshToken),
   )
 }

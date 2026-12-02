@@ -7,6 +7,10 @@ const imageApiUrl = new URL(
   backendUrl || process.env.NEXT_PUBLIC_BACKEND_API_URL?.trim() || 'http://localhost:4000',
 )
 const imageApiPath = imageApiUrl.pathname.replace(/\/+$/, '')
+const localImageBackendHosts = new Set(['localhost', '127.0.0.1', '[::1]'])
+// Next.js blocks private-IP image sources by default; keep this limited to loopback development.
+const allowLocalImageOptimization = process.env.NODE_ENV === 'development'
+  && localImageBackendHosts.has(imageApiUrl.hostname.toLowerCase())
 
 const nextConfig = {
   experimental: {
@@ -20,6 +24,7 @@ const nextConfig = {
   },
   images: {
     unoptimized: false,
+    dangerouslyAllowLocalIP: allowLocalImageOptimization,
     remotePatterns: [{
       protocol: imageApiUrl.protocol.slice(0, -1),
       hostname: imageApiUrl.hostname,

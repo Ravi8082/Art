@@ -1,51 +1,77 @@
+import type { NextFunction, Request, Response } from 'express'
 import rateLimit, { ipKeyGenerator, type Options } from 'express-rate-limit'
 import { RedisStore } from 'rate-limit-redis'
-import { createClient } from 'redis'
+import { closeRedis, connectRedis, redisClient } from './redis.js'
 
-const redisUrl = process.env.REDIS_URL?.trim()
-if (process.env.NODE_ENV === 'production' && !redisUrl) {
-  throw new Error('REDIS_URL must be configured in production for shared rate limiting')
+let storeNumber = 0
+let lastFallbackWarningAt = 0
+
+function warnAboutLocalFallback(error?: unknown) {
+  const now = Date.now()
+  if (now - lastFallbackWarningAt < 60_000) return
+  lastFallbackWarningAt = now
+  console.error('[rate-limit] Redis unavailable; using process-local limits', {
+    ...(error instanceof Error ? { error: error.name } : {}),
+  })
 }
-if (redisUrl) {
-  let protocol: string
-  try { protocol = new URL(redisUrl).protocol }
-  catch { throw new Error('REDIS_URL must be a valid Redis URL') }
-  if (!['redis:', 'rediss:'].includes(protocol)) throw new Error('REDIS_URL must use the redis:// or rediss:// protocol')
-  if (process.env.NODE_ENV === 'production' && protocol !== 'rediss:') {
-    throw new Error('REDIS_URL must use TLS (rediss://) in production')
+
+type RateLimiter = (req: Request, res: Response, next: NextFunction) => void
+
+export function withLocalRateLimitFallback(
+  isSharedStoreReady: () => boolean,
+  getSharedLimiter: () => RateLimiter,
+  localLimiter: RateLimiter,
+): RateLimiter {
+  return (req, res, next) => {
+    if (!isSharedStoreReady()) {
+      warnAboutLocalFallback()
+      return localLimiter(req, res, next)
+    }
+
+    return getSharedLimiter()(req, res, (error?: unknown) => {
+      if (error) {
+        warnAboutLocalFallback(error)
+        return localLimiter(req, res, next)
+      }
+      next()
+    })
   }
 }
 
-const redisClient = redisUrl ? createClient({ url: redisUrl }) : null
-redisClient?.on('error', () => console.error('[rate-limit-store] Redis client error'))
-
-let storeNumber = 0
-
 export default function createRateLimit(options: Partial<Options>) {
-  const store = redisClient
-    ? new RedisStore({
-        // SECURITY: Distinct deterministic prefixes keep endpoint quotas isolated and consistent across replicas.
-        prefix: `haat:rate-limit:${storeNumber++}:`,
-        sendCommand: (...args: string[]) => redisClient.sendCommand(args),
-      })
-    : undefined
+  const client = redisClient
+  if (!client) return rateLimit(options)
 
-  // SECURITY: Production uses Redis so limits cannot reset on process restart; memory storage is development/test only.
-  return rateLimit({ ...options, ...(store ? { store } : {}) })
+  const localLimiter = rateLimit(options)
+  let sharedLimiter: ReturnType<typeof rateLimit> | undefined
+  return withLocalRateLimitFallback(
+    () => client.isReady,
+    () => {
+      if (!sharedLimiter) {
+        const store = new RedisStore({
+          // Distinct deterministic prefixes keep endpoint quotas isolated and consistent across replicas.
+          prefix: `haat:rate-limit:${storeNumber++}:`,
+          sendCommand: (...args: string[]) => client.sendCommand(args),
+        })
+        sharedLimiter = rateLimit({ ...options, store })
+      }
+      return sharedLimiter
+    },
+    localLimiter,
+  )
 }
 
 export async function connectRateLimitStore() {
   if (!redisClient) return
   try {
-    if (!redisClient.isOpen) await redisClient.connect()
-    await redisClient.ping()
-  } catch {
-    throw new Error('Unable to connect to the configured rate-limit Redis store')
+    await connectRedis()
+  } catch (error) {
+    warnAboutLocalFallback(error)
   }
 }
 
 export async function closeRateLimitStore() {
-  if (redisClient?.isOpen) await redisClient.quit()
+  await closeRedis()
 }
 
 export { ipKeyGenerator }

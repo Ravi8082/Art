@@ -5,6 +5,6 @@ import { useQueryClient } from '@tanstack/react-query';
 export function useRefreshOnFocus(prefix: string) {
   const queryClient = useQueryClient();
   useFocusEffect(useCallback(() => {
-    void queryClient.invalidateQueries({ queryKey: [prefix] });
+    void queryClient.refetchQueries({ queryKey: [prefix], type: 'active', stale: true });
   }, [prefix, queryClient]));
 }

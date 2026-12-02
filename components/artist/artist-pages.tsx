@@ -35,7 +35,13 @@ export function ArtistHero() {
       <div className="ar-hero-collage" role="group" aria-label="Artists at work and exhibition craft">
         {heroFrames.map((frame, index) => (
           <figure className={`ar-hero-frame ar-hero-frame-${index + 1}`} key={frame.src}>
-            <SafeImage src={frame.src} alt={frame.alt} fallback="/media/visual-art.jpeg" />
+            <SafeImage
+              src={frame.src}
+              alt={frame.alt}
+              fallback="/media/visual-art.jpeg"
+              fill
+              sizes="(max-width: 700px) 50vw, 40vw"
+            />
             <figcaption><strong>{frame.title}</strong><span>{frame.detail}</span></figcaption>
           </figure>
         ))}

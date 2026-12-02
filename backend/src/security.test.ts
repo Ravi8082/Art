@@ -1,4 +1,5 @@
 import test from 'node:test'
+import './test-utils/close-pool.js'
 import assert from 'node:assert/strict'
 import { requirePermission, requireRole } from './middleware/auth.js'
 

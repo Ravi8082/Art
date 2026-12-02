@@ -1,0 +1,9 @@
+[mysqld]
+bind-address = 127.0.0.1
+port = 3306
+default_storage_engine = InnoDB
+max_connections = 60
+innodb_buffer_pool_size = 2G
+slow_query_log = ON
+long_query_time = 1
+slow_query_log_file = /var/log/mysql/haat-slow.log

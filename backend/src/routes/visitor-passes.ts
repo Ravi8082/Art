@@ -11,8 +11,8 @@ export const visitorPassesRouter = Router()
 
 const publicPassLimit = rateLimit({ windowMs: 60 * 1000, limit: 60, standardHeaders: true, legacyHeaders: false })
 const registerLimit = rateLimit({ windowMs: 60 * 60 * 1000, limit: 8, standardHeaders: true, legacyHeaders: false })
-const openEventWhere = `e.status IN ('APPROVED','PUBLISHED') AND e.ends_at>=NOW()
-  AND (e.registration_deadline IS NULL OR e.registration_deadline>NOW())`
+const openEventWhere = `e.status IN ('APPROVED','PUBLISHED') AND e.ends_at>=UTC_TIMESTAMP()
+  AND (e.registration_deadline IS NULL OR e.registration_deadline>UTC_TIMESTAMP())`
 const freePerksDefault = [
   '3-day exhibition access',
   'Live art demonstrations',
@@ -66,18 +66,22 @@ function passConfig(row?: Record<string, unknown> | null, freeIssued = 0, paidIs
   }
 }
 
-exhibitionsRouter.get('/stalls', publicPassLimit, async (_req, res, next) => {
+exhibitionsRouter.get('/stalls', publicPassLimit, cachePublic(30), async (_req, res, next) => {
   try {
-    const [stallTypes] = await pool.query<any[]>(`SELECT id, code, name, category, width_m widthM, depth_m depthM, includes
-      FROM stall_types WHERE active=1 ORDER BY sort_order, price`)
-    const [rows] = await pool.query<any[]>(`SELECT e.id eventId, e.title, e.city, e.venue,
-        e.starts_at startsAt, e.ends_at endsAt, st.code stallTypeCode,
-        pricing.price, pricing.tax_rate taxRate
-      FROM events e
-      LEFT JOIN event_stall_pricing pricing ON pricing.event_id=e.id AND pricing.public_visible=1
-      LEFT JOIN stall_types st ON st.id=pricing.stall_type_id AND st.active=1
-      WHERE e.status IN ('APPROVED','PUBLISHED') AND e.ends_at>=NOW()
-      ORDER BY e.starts_at ASC, e.id ASC, st.sort_order ASC`)
+    const [stallTypesResult, editionsResult] = await Promise.all([
+      pool.query<any[]>(`SELECT id, code, name, category, width_m widthM, depth_m depthM, includes
+        FROM stall_types WHERE active=1 ORDER BY sort_order, price`),
+      pool.query<any[]>(`SELECT e.id eventId, e.title, e.city, e.venue,
+          e.starts_at startsAt, e.ends_at endsAt, st.code stallTypeCode,
+          pricing.price, pricing.tax_rate taxRate
+        FROM events e
+        LEFT JOIN event_stall_pricing pricing ON pricing.event_id=e.id AND pricing.public_visible=1
+        LEFT JOIN stall_types st ON st.id=pricing.stall_type_id AND st.active=1
+        WHERE e.status IN ('APPROVED','PUBLISHED') AND e.ends_at>=UTC_TIMESTAMP()
+        ORDER BY e.starts_at ASC, e.id ASC, st.sort_order ASC`),
+    ])
+    const [stallTypes] = stallTypesResult
+    const [rows] = editionsResult
     const editions = new Map<string, {
       eventId: string
       title: string

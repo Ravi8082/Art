@@ -4,6 +4,8 @@ import { z } from 'zod'
 import { pool } from '../db/pool.js'
 import { requireAuth, requirePermission, type AuthRequest } from '../middleware/auth.js'
 import { hasValidMediaSignature } from '../services/media-validation.js'
+import { enqueueUserNotification } from '../services/notifications.js'
+import { cachePublic } from '../middleware/cache.js'
 
 export const artistProfileRouter = Router()
 
@@ -79,16 +81,34 @@ artistProfileRouter.get('/admin', requireAuth, requirePermission('content:publis
 
 artistProfileRouter.patch('/admin/:userId/review', requireAuth, requirePermission('content:publish'), async (req: AuthRequest, res, next) => {
   try {
+    const userId = z.string().uuid().parse(req.params.userId)
     const input = z.object({ decision: z.enum(['APPROVED', 'REJECTED']), reviewNote: z.string().trim().max(1000).default('') }).parse(req.body)
     const [result] = await pool.query<any>(
       'UPDATE artist_profiles SET status=?, review_note=?, reviewed_by=?, reviewed_at=NOW() WHERE user_id=?',
-      [input.decision, input.decision === 'REJECTED' ? input.reviewNote : null, req.user!.id, req.params.userId])
+      [input.decision, input.decision === 'REJECTED' ? input.reviewNote : null, req.user!.id, userId])
     if (!result.affectedRows) return res.status(404).json({ error: 'Artist profile not found' })
-    res.json({ userId: req.params.userId, status: input.decision })
+    try {
+      await enqueueUserNotification(pool, {
+        userId,
+        type: `ARTIST_PROFILE_${input.decision}`,
+        title: input.decision === 'APPROVED' ? 'Your artist profile is approved' : 'Your artist profile needs attention',
+        body: input.decision === 'APPROVED'
+          ? 'Your artist profile is now visible in the artist directory.'
+          : 'The team reviewed your artist profile. Sign in to view the outcome.',
+        data: { path: '/artist-profile-status' },
+        idempotencyKey: `artist-profile-review:${input.decision}:${userId}`,
+      })
+    } catch (error) {
+      console.error('Artist profile push notification could not be queued', {
+        userId,
+        error: error instanceof Error ? error.message : 'unknown',
+      })
+    }
+    res.json({ userId, status: input.decision })
   } catch (error) { next(error) }
 })
 
-artistProfileRouter.get('/public', async (_req, res, next) => {
+artistProfileRouter.get('/public', cachePublic(30), async (_req, res, next) => {
   try {
     const [rows] = await pool.query<any[]>(
       `SELECT p.user_id userId, p.display_name displayName, p.headline, p.city, p.state, p.art_style artStyle, p.photo_asset_id photoAssetId,
@@ -101,7 +121,7 @@ artistProfileRouter.get('/public', async (_req, res, next) => {
   } catch (error) { next(error) }
 })
 
-artistProfileRouter.get('/public/gallery', async (_req, res, next) => {
+artistProfileRouter.get('/public/gallery', cachePublic(30), async (_req, res, next) => {
   try {
     const [rows] = await pool.query<any[]>(
       `SELECT i.id, i.title, i.medium, i.dimensions, i.year_made year, i.price_inr price, i.description, i.image_asset_id imageAssetId,
@@ -116,10 +136,11 @@ artistProfileRouter.get('/public/gallery', async (_req, res, next) => {
   } catch (error) { next(error) }
 })
 
-artistProfileRouter.get('/public/:userId', async (req, res, next) => {
+artistProfileRouter.get('/public/:userId', cachePublic(30), async (req, res, next) => {
   try {
-    if (!z.string().uuid().safeParse(req.params.userId).success) return res.status(404).json({ error: 'Not found' })
-    const data = await loadProfile(req.params.userId)
+    const userId = req.params.userId
+    if (typeof userId !== 'string' || !z.string().uuid().safeParse(userId).success) return res.status(404).json({ error: 'Not found' })
+    const data = await loadProfile(userId)
     if (!data.profile || !data.profile.displayName || data.profile.status !== 'APPROVED') return res.status(404).json({ error: 'Not found' })
     const { phone: _phone, status: _status, reviewNote: _note, ...profile } = data.profile
     res.json({ profile, artworks: data.artworks })

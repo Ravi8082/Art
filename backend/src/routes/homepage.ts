@@ -76,7 +76,7 @@ function isMediaSlot(value: string): value is MediaSlot {
   return mediaSlotNames.includes(value as MediaSlot)
 }
 
-homepageRouter.get('/', async (_req, res, next) => {
+homepageRouter.get('/', cachePublic(30), async (_req, res, next) => {
   try {
     res.set('Cache-Control', 'no-store')
     res.json(await getHomepageHeroMedia())
@@ -192,7 +192,7 @@ homepageRouter.delete('/exhibitions/:id', ...manageHomepage, async (req: AuthReq
   }
 })
 
-homepageRouter.get('/media', async (_req, res, next) => {
+homepageRouter.get('/media', cachePublic(30), async (_req, res, next) => {
   try {
     const [rows] = await pool.query<any[]>('SELECT media_key mediaKey, mime_type mimeType, alt_text altText, updated_at updatedAt FROM homepage_media')
     res.json(Object.fromEntries(rows.map((row) => [

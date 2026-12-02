@@ -9,6 +9,7 @@ import { HaatButton, HaatText as Text, MessageState, PageHeading, styles } from 
 import { theme } from '@/constants/theme';
 import { api, getApiErrorMessage, VisitorPass } from '@/lib/api';
 import { clearStoredTokens, getRefreshToken } from '@/lib/secure-tokens';
+import { getPushInstallationId, markPushDeviceUnregisteredLocally } from '@/lib/push-notifications';
 import { useRefreshOnFocus } from '@/lib/query-refresh';
 import { useSessionStore } from '@/store/session';
 
@@ -64,12 +65,15 @@ export default function AccountScreen() {
     setLogoutError('');
     try {
       const refreshToken = await getRefreshToken();
-      if (refreshToken) await api.post('/auth/mobile/logout', { refreshToken });
-    } catch (error) {
-      setLogoutError(`Signed out on this device, but server revocation failed: ${getApiErrorMessage(error)}`);
-    } finally {
+      await api.post('/auth/mobile/logout', {
+        refreshToken: refreshToken ?? undefined,
+        installationId: await getPushInstallationId(),
+      });
+      await markPushDeviceUnregisteredLocally();
       await clearStoredTokens();
       setUser(null);
+    } catch (error) {
+      setLogoutError(`Couldn't safely sign out. Reconnect and retry so this device can be removed from your account: ${getApiErrorMessage(error)}`);
     }
   }
 

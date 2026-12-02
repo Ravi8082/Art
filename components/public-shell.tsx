@@ -1,6 +1,6 @@
 'use client'
 
-import { createContext, Fragment, useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { createContext, Fragment, useContext, useEffect, useRef, useState, type FormEvent, type ImgHTMLAttributes, type ReactNode, type SyntheticEvent } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { ArrowUp, Clock, Mail, MapPin, Menu, Phone, Search, TicketCheck, UserRound, X } from 'lucide-react'
@@ -14,6 +14,26 @@ const isExternal = (href: string) => /^(https?:|mailto:|tel:)/i.test(href)
 const externalLinkProps = (href: string) => /^https?:\/\//i.test(href)
   ? { target: '_blank' as const, rel: 'noopener noreferrer' }
   : {}
+const fallbackLogoUrl = '/media/logo.png'
+type PublicLogoImageProps = Omit<ImgHTMLAttributes<HTMLImageElement>, 'src' | 'onError'> & { src: string }
+
+function PublicLogoImage({ src, ...props }: PublicLogoImageProps) {
+  const [imageSrc, setImageSrc] = useState(fallbackLogoUrl)
+
+  useEffect(() => {
+    setImageSrc(src || fallbackLogoUrl)
+  }, [src])
+
+  function handleError(event: SyntheticEvent<HTMLImageElement>) {
+    if (imageSrc === fallbackLogoUrl) {
+      event.currentTarget.hidden = true
+      return
+    }
+    setImageSrc(fallbackLogoUrl)
+  }
+
+  return <img {...props} src={imageSrc} onError={handleError} />
+}
 const homepageNavigation = [
   { href: '/', label: 'Home' },
   { href: '/exhibitions', label: 'Exhibitions' },
@@ -212,8 +232,8 @@ function PublicShellFrame({ children, logoUrl = '/media/logo.png', logoAlt = 'Th
           <Link className="public-logo" href="/" aria-label="The Haat of Art home">
             {logoUrl
               ? usePublicChrome
-                ? <img className="homepage-brand-mark" src={logoUrl} alt="" width={52} height={52} />
-                : <img src={logoUrl} alt="" width={120} height={56} />
+                ? <PublicLogoImage className="homepage-brand-mark" src={logoUrl} alt="" width={52} height={52} loading="eager" fetchPriority="high" decoding="async" />
+                : <PublicLogoImage src={logoUrl} alt="" width={120} height={56} loading="eager" fetchPriority="high" decoding="async" />
               : <span aria-hidden="true">H</span>}
             {usePublicChrome
               ? <span className="public-brand-copy"><strong>{logoAlt}</strong><small>Art · Culture · Creativity</small></span>
@@ -291,7 +311,7 @@ function PublicShellFrame({ children, logoUrl = '/media/logo.png', logoAlt = 'Th
         </section>
         <div className="thf-main">
           <div className="thf-brand">
-            <Link className="public-logo" href="/" aria-label="The Haat of Art home">{logoUrl ? <img src={logoUrl} alt={logoAlt} width={120} height={56} /> : <span>H</span>}</Link>
+            <Link className="public-logo" href="/" aria-label="The Haat of Art home">{logoUrl ? <PublicLogoImage src={logoUrl} alt={logoAlt} width={120} height={56} loading="lazy" decoding="async" /> : <span>H</span>}</Link>
             <p>{footer.about}</p>
             {pathname === '/' && footerLocations && <p className="thf-home-footer-locations">{footerLocations}</p>}
             <div className="thf-social">

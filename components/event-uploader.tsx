@@ -211,9 +211,9 @@ export function EventUploader() {
       setError(`Enter a valid base price for ${missingRate.type.name} in ${missingRate.state} before setting available slots.`)
       return
     }
-    const startsAt = new Date(String(form.get('startsAt')))
-    const endsAt = new Date(String(form.get('endsAt')))
-    if (Number.isNaN(startsAt.getTime()) || Number.isNaN(endsAt.getTime()) || endsAt <= startsAt) {
+    const startsAt = String(form.get('startsAt'))
+    const endsAt = String(form.get('endsAt'))
+    if (!startsAt || !endsAt || endsAt <= startsAt) {
       setError('End date and time must be later than the event start.')
       return
     }
@@ -231,8 +231,8 @@ export function EventUploader() {
           venue: form.get('venue'),
           city: cities.join(', '),
           state: states.join(', '),
-          startsAt: startsAt.toISOString(),
-          endsAt: endsAt.toISOString(),
+          startsAt,
+          endsAt,
           statePricing: states.flatMap((state) => stallTypes.map((type) => {
             const rate = stateRates[state]?.[type.id] ?? { price: '', slots: 0 }
             return rate.price.trim() || rate.slots > 0

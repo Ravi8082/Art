@@ -10,7 +10,6 @@ import { buildStats } from '@/lib/exhibit-live'
 import { exhibitHero, exhibitParticipate, exhibitSections, type ExhibitSectionId } from '@/lib/exhibit-content'
 import { ScrollReveal } from '@/components/motion/scroll-reveal'
 
-export const dynamic = 'force-dynamic'
 export const metadata = { title: 'Exhibit Your Art & Book Stalls at Art Fests in India | The Haat of Art', description: 'Showcase your art at The Haat of Art exhibitions. Review stall specifications and choose an exhibition to view its live city-specific tariff.', alternates: { canonical: '/exhibitions' } }
 
 

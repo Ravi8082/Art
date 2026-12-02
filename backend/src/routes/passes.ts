@@ -8,6 +8,7 @@ import { hashOtp, otpCode, otpExpiry, queueEmail } from '../services/mailer.js'
 import { cachePublic } from '../middleware/cache.js'
 import { hashPassToken, newReferenceCode, passIdFromToken, referenceFromScannedValue, referenceQrValue, tokenFromScannedValue } from '../services/pass-token.js'
 import { publicPassView } from '../services/public-pass.js'
+import { enqueueNotificationsForEmails } from '../services/notifications.js'
 
 export const passesRouter = Router()
 
@@ -53,8 +54,8 @@ const eventStates = (state: string) => String(state).toLowerCase().split(',').ma
 const scopeAllows = (scope: StaffScope, event: { id: string; state: string }) =>
   scope.eventIds.includes(event.id) || eventStates(event.state).some((state) => scope.states.includes(state))
 
-const openEventWhere = `e.status IN ('APPROVED','PUBLISHED') AND e.ends_at>=NOW()
-  AND (e.registration_deadline IS NULL OR e.registration_deadline>NOW())`
+const openEventWhere = `e.status IN ('APPROVED','PUBLISHED') AND e.ends_at>=UTC_TIMESTAMP()
+  AND (e.registration_deadline IS NULL OR e.registration_deadline>UTC_TIMESTAMP())`
 
 passesRouter.get('/public/events', publicPassLookupLimit, cachePublic(30), async (_req, res, next) => {
   try {
@@ -284,6 +285,7 @@ const publicVerify = async (req: Request, res: Response, next: NextFunction) => 
         phone: challenge.phone,
         pass: {
           passId,
+          eventId: event.id,
           passCode,
           qrData,
           eventSlug: event.slug,
@@ -312,6 +314,20 @@ const publicVerify = async (req: Request, res: Response, next: NextFunction) => 
     if (!emailDelivery.delivered) {
       console.error('Visitor pass confirmation email could not be delivered', { reason: emailDelivery.reason })
     }
+    try {
+      await enqueueNotificationsForEmails([email], {
+        type: 'VISITOR_PASS_CONFIRMED',
+        title: `Your visitor pass for ${result.pass.eventTitle} is ready`,
+        body: paymentNote,
+        data: { path: '/(tabs)/account', eventId: result.pass.eventId, passId: result.pass.passId },
+        idempotencyKey: `visitor-pass-confirmation:${result.pass.passCode}`,
+      })
+    } catch (error) {
+      console.error('Visitor pass push notification could not be queued', {
+        eventId: result.pass.eventId,
+        error: error instanceof Error ? error.message : 'unknown',
+      })
+    }
     res.json({
       pass: result.pass,
       emailSent: emailDelivery.delivered,
@@ -338,7 +354,7 @@ passesRouter.get('/public/:token', publicPassLookupLimit, async (req, res, next)
       r.status registrationStatus,r.payment_status paymentStatus,
       e.title eventTitle,e.city,e.venue,e.starts_at startsAt,e.ends_at endsAt,
       (EXISTS(SELECT 1 FROM check_ins c WHERE c.pass_id=q.id)) checkedIn,
-      (NOW()<DATE(e.starts_at)) notStarted,(NOW()>=DATE_ADD(DATE(e.ends_at),INTERVAL 1 DAY)) dayOver
+      (UTC_TIMESTAMP()<DATE(e.starts_at)) notStarted,(UTC_TIMESTAMP()>=DATE_ADD(DATE(e.ends_at),INTERVAL 1 DAY)) dayOver
       FROM qr_passes q JOIN event_registrations r ON r.id=q.registration_id
       JOIN events e ON e.id=r.event_id
       WHERE ${reference ? 'q.reference_code=?' : 'q.id=?'} LIMIT 1`, [reference ?? legacyPassId])
@@ -370,7 +386,7 @@ passesRouter.get('/visitor/events', ...visitor, async (_req, res, next) => {
       e.starts_at startsAt, e.ends_at endsAt, e.registration_deadline registrationDeadline,
       e.description, e.status
       FROM events e
-      WHERE e.status IN ('APPROVED','PUBLISHED') AND e.ends_at >= NOW()
+      WHERE e.status IN ('APPROVED','PUBLISHED') AND e.ends_at >= UTC_TIMESTAMP()
       ORDER BY e.starts_at LIMIT 50`)
     res.json({ events })
   } catch (error) {
@@ -446,7 +462,7 @@ passesRouter.get('/attendees', ...checkInStaff, async (req, res, next) => {
     const searchInput = z.string().trim().max(120).safeParse(req.query.q ?? '')
     if (eventInput && !eventInput.success) return res.status(400).json({ error: 'Invalid exhibition selection' })
     if (!searchInput.success) return res.status(400).json({ error: 'Search must be 120 characters or fewer' })
-    const conditions = ["e.ends_at >= DATE_SUB(NOW(),INTERVAL 30 DAY)", "r.status='REGISTERED'"]
+    const conditions = ["e.ends_at >= DATE_SUB(UTC_TIMESTAMP(),INTERVAL 30 DAY)", "r.status='REGISTERED'"]
     const params: unknown[] = []
     const scope = await staffScope(req as AuthRequest)
     const scopeSql = scope ? scopeCondition(scope, 'e') : null
@@ -460,7 +476,7 @@ passesRouter.get('/attendees', ...checkInStaff, async (req, res, next) => {
       params.push(`%${searchInput.data}%`, `%${searchInput.data}%`)
     }
     const [events] = await pool.query<any[]>(`SELECT e.id,e.title,e.city,e.state,e.starts_at startsAt
-      FROM events e WHERE e.ends_at>=DATE_SUB(NOW(),INTERVAL 30 DAY) ${scopeSql ? `AND ${scopeSql.sql}` : ''}
+      FROM events e WHERE e.ends_at>=DATE_SUB(UTC_TIMESTAMP(),INTERVAL 30 DAY) ${scopeSql ? `AND ${scopeSql.sql}` : ''}
       ORDER BY e.starts_at DESC LIMIT 100`, scopeSql?.params ?? [])
     const [attendees] = await pool.query<any[]>(`SELECT r.id registrationId,v.full_name fullName,v.email,
       e.id eventId,e.title eventTitle,e.city,e.starts_at startsAt,r.created_at registeredAt,
@@ -486,8 +502,8 @@ passesRouter.post('/visitor/events/:eventId/register', ...visitor, async (req: A
       if (!account) return { status: 404 as const, error: 'Visitor account not found' }
 
       const [eventRows] = await connection.query<any[]>(`SELECT id FROM events
-        WHERE id=? AND status IN ('APPROVED','PUBLISHED') AND ends_at>=NOW()
-          AND (registration_deadline IS NULL OR registration_deadline>NOW()) FOR UPDATE`, [eventId])
+        WHERE id=? AND status IN ('APPROVED','PUBLISHED') AND ends_at>=UTC_TIMESTAMP()
+          AND (registration_deadline IS NULL OR registration_deadline>UTC_TIMESTAMP()) FOR UPDATE`, [eventId])
       if (!eventRows.length) return { status: 409 as const, error: 'This exhibition is not open for registration' }
 
       await connection.query(`INSERT INTO visitor_profiles(id,email,full_name)
@@ -537,7 +553,7 @@ passesRouter.post('/check-in', requireAuth, requirePermission('passes:scan'), ch
     const result = await withTransaction(async (connection) => {
       const [passRows] = await connection.query<any[]>(`SELECT q.id,q.token_hash,q.revoked_at,
         r.status registrationStatus,r.payment_status paymentStatus,e.id eventId,e.title eventTitle,e.state eventState,e.starts_at eventStartsAt,
-        (NOW()<DATE(e.starts_at)) notStarted,(NOW()>=DATE_ADD(DATE(e.ends_at),INTERVAL 1 DAY)) dayOver,
+        (UTC_TIMESTAMP()<DATE(e.starts_at)) notStarted,(UTC_TIMESTAMP()>=DATE_ADD(DATE(e.ends_at),INTERVAL 1 DAY)) dayOver,
         v.full_name visitorName,v.email visitorEmail,c.checked_in_at checkedInAt
         FROM qr_passes q JOIN event_registrations r ON r.id=q.registration_id
         JOIN events e ON e.id=r.event_id JOIN visitor_profiles v ON v.id=r.visitor_id

@@ -1,9 +1,11 @@
-import { Stack } from 'expo-router';
+import { Stack, useRouter } from 'expo-router';
+import type { Href } from 'expo-router';
 import axios from 'axios';
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { useFonts } from 'expo-font';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Platform } from 'react-native';
+import Constants from 'expo-constants';
 import * as Notifications from 'expo-notifications';
 import {
   PlusJakartaSans_400Regular,
@@ -23,6 +25,9 @@ import type { WebsiteTheme } from '@/constants/theme';
 import { api, AccountUser, getApiErrorMessage } from '@/lib/api';
 import { clearStoredTokens, getRefreshToken, setAccessToken, setRefreshToken } from '@/lib/secure-tokens';
 import { useSessionStore } from '@/store/session';
+import { notificationRoute } from '@/lib/push-notification-route';
+import { isAndroidExpoGo } from '@/lib/push-runtime';
+import { useQueryClient } from '@tanstack/react-query';
 
 export {
   ErrorBoundary,
@@ -51,7 +56,7 @@ export default function RootLayout() {
   const [queryClient] = useState(() => new QueryClient({
     defaultOptions: {
       queries: {
-        staleTime: 15_000,
+        staleTime: 30_000,
         retry: 1,
         refetchOnWindowFocus: true,
       },
@@ -68,6 +73,7 @@ export default function RootLayout() {
     <QueryClientProvider client={queryClient}>
       <SiteThemeBootstrap onThemeChange={handleThemeChange} />
       <SessionBootstrap />
+      <NotificationLifecycle />
       <StatusBar style="light" />
       <Stack
         screenOptions={{
@@ -96,15 +102,72 @@ export default function RootLayout() {
   );
 }
 
+function NotificationLifecycle() {
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const userId = useSessionStore((state) => state.user?.id);
+  const lastResponse = useRef('');
+
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+    const androidExpoGo = isAndroidExpoGo(Platform.OS, Constants.appOwnership);
+
+    const received = Notifications.addNotificationReceivedListener(() => {
+      void queryClient.invalidateQueries({ queryKey: ['notifications'] });
+    });
+    const response = Notifications.addNotificationResponseReceivedListener((event) => {
+      const requestId = event.notification.request.identifier;
+      if (lastResponse.current === requestId) return;
+      lastResponse.current = requestId;
+      const path = notificationRoute(event.notification.request.content.data ?? {});
+      if (path) router.push(path as Href);
+    });
+    const tokenRefresh = androidExpoGo ? null : Notifications.addPushTokenListener(() => {
+      if (userId) {
+        void import('@/lib/push-notifications').then(({ registerPushDevice }) => registerPushDevice(userId, false)).catch((error) => {
+          console.error('[mobile] Refreshed push token could not be registered', getApiErrorMessage(error));
+        });
+      }
+    });
+
+    void Notifications.getLastNotificationResponseAsync().then((event) => {
+      if (!event) return;
+      const requestId = event.notification.request.identifier;
+      if (lastResponse.current === requestId) return;
+      lastResponse.current = requestId;
+      const path = notificationRoute(event.notification.request.content.data ?? {});
+      if (path) router.push(path as Href);
+      void Notifications.clearLastNotificationResponseAsync();
+    }).catch((error) => {
+      console.error('[mobile] The last notification response could not be read', getApiErrorMessage(error));
+    });
+
+    if (userId && !androidExpoGo) {
+      void import('@/lib/push-notifications').then(({ registerPushDevice }) => registerPushDevice(userId, false)).catch((error) => {
+        console.error('[mobile] Push token could not be synchronized', getApiErrorMessage(error));
+      });
+    }
+
+    return () => {
+      received.remove();
+      response.remove();
+      tokenRefresh?.remove();
+    };
+  }, [queryClient, router, userId]);
+
+  return null;
+}
+
 function SiteThemeBootstrap({ onThemeChange }: { onThemeChange: () => void }) {
   const siteTheme = useQuery({
-    queryKey: ['site-settings', 'theme'],
-    queryFn: async () => (await api.get<{ settings: { theme?: WebsiteTheme } | null }>('/site-settings')).data.settings?.theme ?? null,
+    queryKey: ['home', 'site-settings'],
+    queryFn: async () => (await api.get<{ settings: { theme?: WebsiteTheme } | null }>('/site-settings')).data,
     refetchInterval: 30_000,
   });
 
   useEffect(() => {
-    if (siteTheme.data && applyWebsiteTheme(siteTheme.data)) onThemeChange();
+    const themeSettings = siteTheme.data?.settings?.theme;
+    if (themeSettings && applyWebsiteTheme(themeSettings)) onThemeChange();
   }, [onThemeChange, siteTheme.data]);
 
   useEffect(() => {

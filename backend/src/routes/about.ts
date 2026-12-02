@@ -3,6 +3,7 @@ import { raw, Router } from 'express'
 import { z } from 'zod'
 import type { Pool, PoolConnection } from 'mysql2/promise'
 import { pool, withTransaction } from '../db/pool.js'
+import { cachePublic } from '../middleware/cache.js'
 import { requireAuth, requirePermission, type AuthRequest } from '../middleware/auth.js'
 import { hasValidMediaSignature, supportedMediaTypes } from '../services/media-validation.js'
 import { sanitizeHtml } from '../services/html-sanitize.js'
@@ -123,7 +124,7 @@ async function buildState(db: Queryable) {
   }
 }
 
-aboutRouter.get('/', async (_req, res, next) => {
+aboutRouter.get('/', cachePublic(30), async (_req, res, next) => {
   try {
     const [rows] = await pool.query<any[]>('SELECT snapshot, published_by_name publishedBy, created_at publishedAt FROM about_publish_history ORDER BY id DESC LIMIT 1')
     const snapshot = rows[0]

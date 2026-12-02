@@ -29,6 +29,10 @@ The frontend remains at port 3000. In production, use a managed MySQL instance, 
 - `GET/PUT /api/passes/visitor/preferences` — visitor email announcement and transactional-notice preferences.
 - `GET /api/passes/attendees` — registration-staff attendee lookup by exhibition, name, or email.
 - `POST /api/passes/check-in` — permission-gated staff check-in; QR pass tokens are signed, stored as hashes, revocable, and single-use.
+- `POST /api/notifications/devices`, `DELETE /api/notifications/devices/:installationId` — authenticated Expo token registration and device-scoped unregistration.
+- `GET /api/notifications?limit=&cursor=`, `PATCH /api/notifications/:id/read`, `POST /api/notifications/read-all` — paginated, account-scoped inbox and read state.
+- `POST/DELETE /api/notifications/events/:eventId/reminders` — opt in/out of durable 30-day and 24-hour exhibition reminders; jobs use Asia/Kolkata event wall time.
+- `POST /api/notifications/announcements` — permission-gated admin broadcast to active accounts; requires `events:publish` and an idempotency UUID.
 - `GET /api/events`, `GET /api/events/:id`, `POST /api/events`, `PATCH /api/events/:id/approve`, `PATCH /api/events/:id/publish` — public lists keep their array response by default; `page`/`pageSize` enable bounded pagination, and `upcoming=true` filters to not-yet-ended events.
 - `GET /api/artists`, `GET /api/artists/curated-gallery` — public directory and gallery; `page`/`pageSize` opt into paginated responses while requests without those parameters preserve the existing response.
 - `POST /api/events/:id/media` — authenticated event media upload (50 MB maximum per file); image/video bytes are stored in MySQL.
@@ -57,7 +61,11 @@ The frontend remains at port 3000. In production, use a managed MySQL instance, 
 - `GET /api/dashboard/audit` — permission-gated, paginated and searchable administrative audit trail.
 - `GET /api/dashboard/system` — Super Admin runtime, database, account-security and email-queue health overview.
 
-The migrations include the visitor, registration, QR pass, check-in, per-user permissions, newsletter, artist application, stall booking and temporary selection-lock, enquiry, audit, and email delivery tables. Visitor/exhibitor email verification, password resets, newsletter subscriptions, pass issuance, QR display, staff check-in, and per-user permission grants are implemented. The visitor UI scans with the browser's native QR detector when available and offers manual pass-code entry as a fallback. Contact enquiries, their workflow, attachments, notifications and audit trail are implemented end to end. The background email retry worker still needs implementation before production use.
+Migrations `080_push_notifications.sql` and `081_push_notification_reliability.sql` add Expo device registrations, the in-app inbox, durable push delivery/receipt state, an idempotent notification outbox, and scheduled reminder jobs. A dedicated backend worker sends pushes through Expo, checks receipts, deactivates `DeviceNotRegistered` tokens, and retries transient failures. Business pushes are additive; existing email/WhatsApp notifications remain in place. Exhibition reminders are created only after a signed-in user opts in. Event publication targets active app accounts that are already exhibition/newsletter subscribers or have visitor marketing consent.
+
+Set backend-only `EXPO_ACCESS_TOKEN` when Expo Push Security is enabled; it is optional when that Expo project does not require authenticated push API calls. The backend uses Node 22's built-in `fetch`; no Expo server SDK dependency is required. Keep `PUSH_WORKER=off` on every API replica and run exactly one dedicated worker with `PUSH_WORKER=on` using `npm run start:push-worker`. MySQL `GET_LOCK` is an additional distributed singleton safeguard if the worker is accidentally scaled beyond one instance. Apply migrations `080_push_notifications.sql` and `081_push_notification_reliability.sql` to staging before deploying; production migration application must be separately reviewed. For production, configure the Expo project ID and FCM/APNs credentials in EAS, then use an EAS development/production build and staging devices. Expo receipts confirm provider processing, not actual device display; test on both platforms before claiming delivery.
+
+Push retention: inbox notifications and terminal reminder jobs are retained for 180 days; terminal outbox records are retained for 365 days. The worker removes expired rows in bounded batches once per day. The Render blueprint keeps the API worker disabled and defines a one-instance worker service; supply database and Expo credentials through the deployment dashboard, not source control.
 
 OTP codes are generated with Node.js cryptographic randomness, stored as hashes, expire after five minutes, and allow at most five verification attempts. Signup verification and password-reset endpoints use this flow. Mobile bearer access tokens are accepted by the same `requireAuth` middleware as website sessions, while website cookie behavior remains unchanged. Configure `FRONTEND_ORIGIN` and SMTP settings in the backend environment for production newsletter links and delivery.
 
@@ -72,16 +80,18 @@ CREATE DATABASE art_test CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 
 Copy `.env.example` to `.env`, set `DB_NAME=art`, and set `TEST_MYSQL_DATABASE=art_test`. Run `pnpm --dir backend migrate` for the development database; integration tests should override `DB_NAME` with `art_test` in a dedicated test shell. `MAIL_MODE=log` keeps development email delivery local; OTPs and tokens are never logged by the application.
 
-## Switching between local MySQL and Aiven
+## MySQL providers and safe migration
 
 The connection is configured only through environment variables (see `.env.example`).
 
-- **Local:** `DB_HOST=127.0.0.1`, `DB_PORT=3306`, `DB_NAME=art`, `DB_SSL=false`.
-- **Aiven:** set `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` from the Aiven console, `DB_SSL=true`, and `DB_SSL_CA=certs/aiven-ca.pem` (download the project CA certificate from the Aiven console into `backend/certs/`, which is gitignored). Certificate verification is always on. On hosting platforms you can supply the certificate text via `DB_SSL_CA_PEM` instead.
+- **Local or same-VPS MySQL:** set `DB_HOST=127.0.0.1`, `DB_PORT=3306`, `DB_NAME`, `DB_USER`, and `DB_PASSWORD`. `DB_SSL_MODE=disabled` is acceptable only while MySQL is bound to loopback and not exposed publicly.
+- **Hostinger/Aiven/remote MySQL:** take host, port, database, user, password, connection limits and TLS instructions from that account's control panel. Set `DB_SSL_MODE=required` when TLS is supported; certificate verification remains enabled. Set `DB_SSL_CA` to a trusted CA file or `DB_SSL_CA_PEM` to PEM text only when the provider requires a custom CA; otherwise Node's system trust store is used. Use `DB_SSL_MODE=disabled` only if the provider confirms TLS is unavailable and network access is restricted. Production requires an explicit mode. The legacy `DB_SSL=true|false` remains supported.
 
 In PowerShell, set the password for the current session only, without echoing it: `$env:DB_PASSWORD = Read-Host "DB password"`. Process environment variables take precedence over `.env`.
 
-Helper scripts (`scripts/backup-local-db.ps1`, `backend/scripts/check-db.mjs`) create a dump of the local database and inspect a database read-only. Dumps are written to `backups/`, which is gitignored.
+`scripts/backup-local-db.ps1` is for a manual local dump. For server backups, `scripts/backup-db.mjs` requires a protected env file, a configured `RCLONE_REMOTE`, creates a compressed logical backup, and fails unless off-server upload succeeds. `deploy/systemd/haat-db-backup.{service,timer}` is the daily systemd template. `scripts/check-db.mjs --counts` provides a read-only inventory. `scripts/compare-db.mjs <source-env> <destination-env>` compares per-table row counts, table/column/index/foreign-key metadata, and checks for orphan references; run it with source writes frozen. `scripts/import-dump.mjs` refuses non-empty targets and strips dump `DROP` statements.
+
+Never import into the source or production destination during verification. Keep a verified backup and the original database until the destination is validated. The full Hostinger VPS cutover and rollback procedure is in `DEPLOYMENT.md`.
 
 ## Production, security and scale (200k+ visitors/day)
 
@@ -89,14 +99,15 @@ Helper scripts (`scripts/backup-local-db.ps1`, `backend/scripts/check-db.mjs`) c
 - Apply database migrations after deployment; password changes, resets, staff resets, and session revocation invalidate existing sessions.
 - `TRUST_PROXY=<hops>` (e.g. `1`) must be set behind a load balancer/CDN so rate limits use the real client IP.
 - Global API limits are 120 read-only requests/minute per IP (300 per verified user) and 20 writes/minute per IP (100 per verified user); sensitive routes also have dedicated limits. Production uses Redis for shared counters.
-- `DB_POOL_SIZE` (default 30), `DB_QUEUE_LIMIT` (default 2000).
+- MySQL uses UTC connections and bounded per-process pool settings: `DB_POOL_SIZE` (default 10, maximum 40), `DB_POOL_MAX_IDLE` (default 5), `DB_POOL_IDLE_TIMEOUT_MS` (default 60000), `DB_QUEUE_LIMIT` (default 200), and `DB_CONNECT_TIMEOUT_MS` (default 10000). Budget the sum across API replicas, workers, migrations, and administrative sessions against the database connection limit.
 - First-party analytics is off until consent and records pseudonymous browser IDs, public paths and basic actions; it never stores raw IP addresses or form values, and events expire after 90 days. UTM source/medium/campaign are attached to a contact lead only when analytics is allowed.
 - Contact enquiries can separately opt in to email and WhatsApp updates. Email opt-ins join the existing newsletter audience, receive unsubscribe links, and follow the one-email-per-recipient-per-calendar-week cap. WhatsApp follow-up is staff-initiated only for leads who opted in; no messages are sent automatically to new enquiry leads.
 - Meta Pixel loads only after separate advertising consent and only when `NEXT_PUBLIC_META_PIXEL_ID` is configured in the frontend environment. It sends page-view and successful lead events without form values or contact details, but Meta may receive browser/network information including the visitor IP. Set up website-visitor custom audiences in Meta Business Suite; same-Wi-Fi users are not identified.
 - Announcement and newsletter emails go through the `email_outbox` table. A background worker (`OUTBOX_WORKER=off` disables it; tune `OUTBOX_BATCH_SIZE`, `OUTBOX_CONCURRENCY`) sends in batches with retries and backoff, safe with several instances. Use a transactional SMTP provider (SES, Brevo, SendGrid) with a quota that fits your audience; `SMTP_MAX_CONNECTIONS` controls the pool.
-- Public event lists are cached for 30 seconds in memory and via `Cache-Control` for CDNs.
+- Public JSON API responses opt into a shared Redis cache (route TTLs are capped by `PUBLIC_CACHE_MAX_TTL_SECONDS`, default 60); successful content mutations increment a shared cache version. Requests with cookies or authorization headers bypass the cache, and a Redis outage falls back to the database. Redis is also shared by API rate limits. `REDIS_CONNECT_TIMEOUT_MS` (default 5000) bounds initial connection attempts.
+- The API enables gzip compression for compressible responses. Binary media remains served through existing storage/HTTP paths.
 - Staff check-ins are limited per account (120/min), not per IP. Scans outside a staff member's assigned events/states are rejected and audit-logged.
-- Production rate limits are shared through Redis across backend instances; development and tests use an in-memory store. Public event-list caching is separate and remains per process.
+- Production rate limits and public JSON cache are shared through Redis across backend instances; development and tests can use an in-memory rate-limit store when Redis is not configured. `GET /ready` reports database/Redis dependency state and process-local request, pool, and cache counters; keep it private to monitoring if exposing operational counters is not desired.
 
 ## Verification
 

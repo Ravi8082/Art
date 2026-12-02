@@ -1,5 +1,6 @@
 import 'dotenv/config'
 import express from 'express'
+import compression from 'compression'
 import cors from 'cors'
 import helmet from 'helmet'
 import cookieParser from 'cookie-parser'
@@ -29,11 +30,23 @@ import { exhibitionsRouter, visitorPassesRouter } from './routes/visitor-passes.
 import { conciergeRouter } from './routes/concierge.js'
 import { adminMediaPartnersRouter, mediaPartnersRouter } from './routes/media-partners.js'
 import { analyticsRouter } from './routes/analytics.js'
+import { notificationsRouter } from './routes/notifications.js'
+import { invalidatePublicCache } from './services/public-cache.js'
+import { getPublicCacheStats } from './middleware/cache.js'
+import { getPoolStats } from './db/pool.js'
+import { startPushWorker } from './services/push-worker.js'
 import { startOutboxWorker } from './services/outbox.js'
 import { startAnalyticsRetentionCleanup } from './services/analytics-retention.js'
 import createRateLimit, { closeRateLimitStore, connectRateLimitStore, ipKeyGenerator } from './services/rate-limit.js'
 
 const isProduction = process.env.NODE_ENV === 'production'
+function databaseErrorDetails(error: unknown) {
+  if (!error || typeof error !== 'object') return { name: 'Error' }
+  return {
+    name: 'name' in error && typeof error.name === 'string' ? error.name : 'Error',
+    code: 'code' in error && typeof error.code === 'string' ? error.code : undefined,
+  }
+}
 const placeholderSecret = (value?: string) => {
   const normalized = value?.trim().toLowerCase()
   return !normalized || normalized.length < 32 || ['change_me', 'changeme', 'xxxx', 'test'].includes(normalized) || normalized.startsWith('replace-with') || normalized.startsWith('your-')
@@ -74,6 +87,7 @@ app.use(helmet({
 }))
 // SECURITY: Production requires one exact HTTPS frontend origin; never enable credentialed wildcard CORS.
 app.use(cors({ origin: process.env.FRONTEND_ORIGIN ?? 'http://localhost:3000', credentials: true, maxAge: 86_400 }))
+app.use(compression())
 // CSRF defence in depth on top of SameSite cookies: browsers always send Origin on cross-site writes, so reject any that is not our frontend.
 const allowedOrigin = (process.env.FRONTEND_ORIGIN ?? 'http://localhost:3000').replace(/\/$/, '')
 app.use((req, res, next) => {
@@ -85,6 +99,29 @@ app.use((req, res, next) => {
 // SECURITY: Bound JSON parsing to limit memory/CPU exhaustion from oversized request bodies.
 app.use(express.json({ limit: '1mb' }))
 app.use(cookieParser(process.env.COOKIE_SECRET ?? 'development-cookie-secret'))
+let activeRequests = 0
+app.use((req, res, next) => {
+  const startedAt = process.hrtime.bigint()
+  activeRequests += 1
+  let completed = false
+  const finish = () => {
+    if (completed) return
+    completed = true
+    activeRequests = Math.max(0, activeRequests - 1)
+    const durationMs = Number(process.hrtime.bigint() - startedAt) / 1_000_000
+    console.log(JSON.stringify({
+      event: 'http_request',
+      method: req.method,
+      path: req.path,
+      status: res.statusCode,
+      durationMs: Math.round(durationMs * 100) / 100,
+      activeRequests,
+    }))
+  }
+  res.once('finish', finish)
+  res.once('close', finish)
+  next()
+})
 function rateLimitUserId(req: express.Request) {
   const authorization = req.get('authorization')
   const bearerToken = authorization?.match(/^Bearer\s+(.+)$/i)?.[1]
@@ -105,9 +142,36 @@ app.get('/health', async (_req, res) => {
     const { pool } = await import('./db/pool.js')
     await pool.query('SELECT 1')
     res.json({ status: 'ok', database: 'ok' })
-  } catch {
+  } catch (error) {
+    console.error('[health] Database check failed', databaseErrorDetails(error))
     res.status(503).json({ status: 'degraded', database: 'unavailable' })
   }
+})
+app.get('/ready', async (_req, res) => {
+  let database: 'ok' | 'unavailable' = 'unavailable'
+  let redis: 'ok' | 'unavailable' | 'not-configured' = 'not-configured'
+  try {
+    const { pool } = await import('./db/pool.js')
+    await pool.query('SELECT 1')
+    database = 'ok'
+  } catch (error) {
+    database = 'unavailable'
+    console.error('[ready] Database check failed', databaseErrorDetails(error))
+  }
+  try {
+    const { redisClient } = await import('./services/redis.js')
+    if (redisClient) redis = redisClient.isReady ? 'ok' : 'unavailable'
+  } catch {
+    redis = 'unavailable'
+  }
+  const ready = database === 'ok' && (redis === 'ok' || (redis === 'not-configured' && !isProduction))
+  res.status(ready ? 200 : 503).json({
+    status: ready ? 'ready' : 'degraded',
+    database,
+    redis,
+    pool: getPoolStats(),
+    cache: getPublicCacheStats(),
+  })
 })
 // SECURITY: Read-only page data fans out server-side, so allow higher read caps while keeping writes strict; identity remains normalized IP or verified JWT subject.
 app.use('/api', createRateLimit({
@@ -126,11 +190,45 @@ app.use('/api', createRateLimit({
   standardHeaders: true,
   legacyHeaders: false,
 }))
+const publicContentMutationPrefixes = [
+  '/homepage',
+  '/content',
+  '/events',
+  '/about',
+  '/admin/about',
+  '/artists',
+  '/artist-profile',
+  '/exhibition-archive',
+  '/event-flow',
+  '/admin/event-flow',
+  '/guests',
+  '/admin/invited-guests',
+  '/bookings/admin',
+  '/media-partners',
+  '/admin/media-partners',
+  '/site-settings',
+  '/settings',
+  '/highlights',
+  '/exhibitions',
+]
+app.use('/api', (req, res, next) => {
+  const isMutation = !['GET', 'HEAD', 'OPTIONS'].includes(req.method)
+  const affectsPublicContent = publicContentMutationPrefixes.some((prefix) =>
+    req.path === prefix || req.path.startsWith(`${prefix}/`),
+  )
+  if (isMutation && affectsPublicContent) {
+    res.once('finish', () => {
+      if (res.statusCode >= 200 && res.statusCode < 300) void invalidatePublicCache()
+    })
+  }
+  next()
+})
 app.use('/api/auth', authRouter)
 app.use('/api/homepage', homepageRouter)
 app.use('/api/content', contentRouter)
 app.use('/api/newsletter', newsletterRouter)
 app.use('/api/analytics', analyticsRouter)
+app.use('/api/notifications', notificationsRouter)
 app.use('/api/events', eventsRouter)
 app.use('/api/about', aboutRouter)
 app.use('/api/admin/about', adminAboutRouter)
@@ -173,16 +271,21 @@ app.use((error: unknown, _req: express.Request, res: express.Response, _next: ex
 })
 
 const port = Number(process.env.PORT ?? 4000)
+const host = process.env.HOST ?? (isProduction ? '0.0.0.0' : '127.0.0.1')
 async function startBackend() {
   await connectRateLimitStore()
-  const server = app.listen(port, () => console.log(`Haat backend listening on ${port}`))
+  const server = app.listen(port, host, () => console.log(`Haat backend listening on ${host}:${port}`))
   server.keepAliveTimeout = 65_000
   server.headersTimeout = 66_000
   const stopOutbox = startOutboxWorker()
+  const stopPush = startPushWorker()
   const stopAnalyticsRetention = startAnalyticsRetentionCleanup()
 
   const shutdown = () => {
     stopOutbox()
+    void stopPush().catch((error) => {
+      console.error('[backend] Push worker shutdown failed', error instanceof Error ? error.message : 'unknown')
+    })
     stopAnalyticsRetention()
     server.close(() => {
       void closeRateLimitStore().then(() => process.exit(0)).catch(() => {

@@ -2,6 +2,7 @@ import crypto from 'node:crypto'
 import { raw, Router, type NextFunction, type Response } from 'express'
 import { z } from 'zod'
 import { pool } from '../db/pool.js'
+import { cachePublic } from '../middleware/cache.js'
 import { requireAuth, requirePermission, type AuthRequest } from '../middleware/auth.js'
 import { supportedMediaTypes } from '../services/media-validation.js'
 import { recordAudit } from '../services/audit.js'
@@ -69,7 +70,7 @@ const guestColumns = {
   showOnExhibitions: 'show_on_exhibitions',
 } as const
 
-invitedGuestsRouter.get('/', async (req, res, next) => {
+invitedGuestsRouter.get('/', cachePublic(30), async (req, res, next) => {
   res.setHeader('Cache-Control', 'no-store')
   try {
     const parsedPage = pageSchema.safeParse(req.query.page)

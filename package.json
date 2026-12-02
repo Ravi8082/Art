@@ -12,7 +12,7 @@
     "backend:test": "pnpm --dir backend test",
     "test:config": "node --test tests/next-config.test.mjs",
     "backend:test:security": "pnpm --dir backend test --test-name-pattern security",
-    "dev:all": "concurrently \"pnpm dev\" \"pnpm backend:dev\""
+    "dev:all": "node scripts/dev-all.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

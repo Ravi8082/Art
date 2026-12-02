@@ -2,6 +2,7 @@ import crypto from 'node:crypto'
 import { raw, Router } from 'express'
 import { z } from 'zod'
 import { pool } from '../db/pool.js'
+import { cachePublic } from '../middleware/cache.js'
 import { requireAuth, requirePermission, type AuthRequest } from '../middleware/auth.js'
 import { hasValidMediaSignature, supportedMediaTypes } from '../services/media-validation.js'
 import { recordAudit } from '../services/audit.js'
@@ -66,7 +67,7 @@ const partnerColumns = {
   showOnExhibitions: 'show_on_exhibitions',
 } as const
 
-mediaPartnersRouter.get('/', async (req, res, next) => {
+mediaPartnersRouter.get('/', cachePublic(30), async (req, res, next) => {
   res.setHeader('Cache-Control', 'no-store')
   const parsedPage = pageSchema.safeParse(req.query.page)
   if (!parsedPage.success) return res.status(400).json({ error: 'A valid page is required.' })

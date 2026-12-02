@@ -10,8 +10,6 @@ import { getPublishedAbout, getShell, apiBaseUrl, getInvitedGuests, getMediaPart
 import type { AboutSection } from '@/lib/api'
 import { MediaAlliancesMarquee } from '@/components/media-alliances-marquee'
 
-export const dynamic = 'force-dynamic'
-
 export async function generateMetadata(): Promise<Metadata> {
   const published = await getPublishedAbout()
   const sections = published?.state.sections ?? []

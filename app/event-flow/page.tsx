@@ -3,8 +3,6 @@ import { PublicShell } from '@/components/public-shell'
 import { EventFlowPage } from '@/components/event-flow-page'
 import { getEventFlow, getInvitedGuests, getShell } from '@/lib/api'
 
-export const dynamic = 'force-dynamic'
-
 export const metadata: Metadata = {
   title: 'Exhibition Flow & Day-by-Day Schedule | The Haat of Art',
   description: 'Explore how every Haat of Art exhibition unfolds, from artist setup and grand inauguration to workshops, felicitation and closing.',

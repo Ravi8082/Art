@@ -1,0 +1,9 @@
+/home/haat/.pm2/logs/*.log /var/log/mysql/haat-slow.log {
+    daily
+    rotate 14
+    compress
+    delaycompress
+    missingok
+    notifempty
+    copytruncate
+}

@@ -1,41 +1,93 @@
-// Imports a mysqldump file into the database configured by the env file in DOTENV_CONFIG_PATH.
-// Safety: aborts if the target has any objects, strips DROP statements, stops on first error, never prints secrets.
-// Usage (from backend/): $env:DOTENV_CONFIG_PATH=".env.aiven"; node scripts/import-dump.mjs <dump.sql> <path-to-mysql.exe>
+// Imports a dump into an empty database only; DROP statements are stripped and the first SQL error stops execution.
+// Usage (from backend/): DOTENV_CONFIG_PATH=.env.hostinger node scripts/import-dump.mjs <dump.sql[.gz]> <path-to-mysql>
 import 'dotenv/config'
-import { createReadStream, createWriteStream, openSync, writeFileSync, rmSync, mkdtempSync } from 'node:fs'
+import { createReadStream, createWriteStream, openSync, closeSync, writeFileSync, rmSync, mkdtempSync } from 'node:fs'
+import { once } from 'node:events'
 import { createInterface } from 'node:readline'
 import { spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import mysql from 'mysql2/promise'
+import { createGunzip } from 'node:zlib'
+import { databaseConnectionOptions, databaseSslMode } from './db-connection.mjs'
 
 const [dump, mysqlExe] = process.argv.slice(2)
-const { DB_HOST, DB_PORT, DB_NAME, DB_USER, DB_PASSWORD, DB_SSL_CA } = process.env
-const ca = resolve(DB_SSL_CA)
-
-const conn = await mysql.createConnection({ host: DB_HOST, port: Number(DB_PORT), database: DB_NAME, user: DB_USER, password: DB_PASSWORD, ssl: { ca: (await import('node:fs')).readFileSync(ca, 'utf8'), rejectUnauthorized: true } })
-const [[{ n }]] = await conn.query('SELECT COUNT(*) n FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE()')
-await conn.end()
-if (n !== 0) { console.error(`Target ${DB_NAME} is not empty (${n} objects). Aborting.`); process.exit(2) }
-
-const dir = mkdtempSync(join(tmpdir(), 'import-'))
+if (!dump || !mysqlExe) throw new Error('Usage: node scripts/import-dump.mjs <dump.sql[.gz]> <path-to-mysql>')
+const config = databaseConnectionOptions(process.env)
+const dir = mkdtempSync(join(tmpdir(), 'haat-import-'))
 const filtered = join(dir, 'filtered.sql')
-const out = createWriteStream(filtered)
-let dropped = 0
-for await (const line of createInterface({ input: createReadStream(dump, 'utf8'), crlfDelay: Infinity })) {
-  if (/^DROP (TABLE|VIEW|DATABASE)/i.test(line)) { dropped++; continue }
-  out.write(line + '\n')
-}
-await new Promise((r) => out.end(r))
-console.log(`Stripped ${dropped} DROP statements`)
-
 const cnf = join(dir, 'client.cnf')
-writeFileSync(cnf, `[client]\nuser=${DB_USER}\npassword="${DB_PASSWORD}"\nhost=${DB_HOST}\nport=${DB_PORT}\nssl-mode=VERIFY_CA\nssl-ca=${ca.replace(/\\/g, '/')}\ndefault-character-set=utf8mb4\n`)
+const ca = join(dir, 'provider-ca.pem')
+
+function optionValue(value) {
+  return `"${String(value).replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\r?\n/g, '\\n')}"`
+}
+
 try {
-  const input = openSync(filtered, 'r')
-  const r = spawnSync(mysqlExe, [`--defaults-extra-file=${cnf}`, DB_NAME], { stdio: [input, 'inherit', 'pipe'], encoding: 'utf8', maxBuffer: 1 << 26 })
-  const err = (r.stderr || '').split('\n').filter((l) => !/password on the command line/i.test(l)).join('\n').replaceAll(DB_PASSWORD, '***')
-  if (err.trim()) console.error(err.trim().slice(0, 3000))
-  console.log(r.status === 0 ? 'Import finished (exit 0)' : `Import FAILED (exit ${r.status})`)
-  process.exitCode = r.status ?? 1
-} finally { rmSync(dir, { recursive: true, force: true }) }
+  const connection = await mysql.createConnection(config)
+  let objectCount
+  try {
+    const [[row]] = await connection.query(
+      `SELECT
+         (SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE()) +
+         (SELECT COUNT(*) FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA = DATABASE()) +
+         (SELECT COUNT(*) FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA = DATABASE()) +
+         (SELECT COUNT(*) FROM information_schema.EVENTS WHERE EVENT_SCHEMA = DATABASE()) AS count`,
+    )
+    objectCount = Number(row.count)
+  } finally {
+    await connection.end()
+  }
+  if (objectCount !== 0) throw new Error(`Target ${config.database} is not empty (${objectCount} objects). Import refused.`)
+
+  const sslMode = databaseSslMode(process.env)
+  let sslOptions = `ssl-mode=${sslMode === 'required' ? 'VERIFY_IDENTITY' : 'DISABLED'}\n`
+  if (sslMode === 'required') {
+    const inlinePem = process.env.DB_SSL_CA_PEM?.replace(/\\n/g, '\n')
+    if (inlinePem) {
+      writeFileSync(ca, inlinePem, { mode: 0o600 })
+      sslOptions += `ssl-ca=${ca}\n`
+    } else if (process.env.DB_SSL_CA) {
+      sslOptions += `ssl-ca=${resolve(process.env.DB_SSL_CA)}\n`
+    }
+  }
+  writeFileSync(
+    cnf,
+    `[client]\nhost=${optionValue(config.host)}\nport=${config.port}\nuser=${optionValue(config.user)}\npassword=${optionValue(config.password)}\n${sslOptions}default-character-set=utf8mb4\n`,
+    { mode: 0o600 },
+  )
+
+  const input = resolve(dump).toLowerCase().endsWith('.gz')
+    ? createReadStream(resolve(dump)).pipe(createGunzip())
+    : createReadStream(resolve(dump), 'utf8')
+  const output = createWriteStream(filtered, { mode: 0o600 })
+  let dropped = 0
+  for await (const line of createInterface({ input, crlfDelay: Infinity })) {
+    if (/^DROP (TABLE|VIEW|DATABASE)/i.test(line)) {
+      dropped += 1
+      continue
+    }
+    if (!output.write(`${line}\n`)) await once(output, 'drain')
+  }
+  await new Promise((resolveEnd, rejectEnd) => {
+    output.once('error', rejectEnd)
+    output.end(resolveEnd)
+  })
+  console.log(`Stripped ${dropped} DROP statements`)
+
+  const dumpHandle = openSync(filtered, 'r')
+  let result
+  try {
+    result = spawnSync(mysqlExe, [`--defaults-extra-file=${cnf}`, config.database], {
+      stdio: [dumpHandle, 'inherit', 'ignore'],
+      encoding: 'utf8',
+    })
+  } finally {
+    closeSync(dumpHandle)
+  }
+  if (result.error) throw new Error(`MySQL import client failed to start: ${result.error.message}`)
+  if (result.status !== 0) throw new Error(`MySQL import failed with status ${result.status ?? 'unknown'}`)
+  console.log('Import completed successfully')
+} finally {
+  rmSync(dir, { recursive: true, force: true })
+}

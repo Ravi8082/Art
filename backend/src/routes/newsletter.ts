@@ -6,6 +6,7 @@ import { pool } from '../db/pool.js'
 import { queueEmail, secureToken, hashToken } from '../services/mailer.js'
 import { enqueueSubscribers, enqueueConsentedVisitors } from '../services/outbox.js'
 import { broadcastWhatsAppToConsentedVisitors } from '../services/whatsapp.js'
+import { enqueueExhibitionAnnouncement } from '../services/notifications.js'
 
 export const newsletterRouter = Router()
 
@@ -138,6 +139,13 @@ export async function announceEvent(eventId: string, { force = false } = {}) {
     `${body}\n\nYou receive this because you opted in to exhibition updates.`)
   const whatsapp = await broadcastWhatsAppToConsentedVisitors(
     `Upcoming exhibition: ${event.title}. When: ${when}. Where: ${place}. Register for your free entry pass: ${whatsappRegisterUrl}`)
+  await enqueueExhibitionAnnouncement({
+    id: eventId,
+    title: event.title,
+    description: event.description,
+    startsAt: event.startsAt,
+    slug: event.slug,
+  })
   const summary = { subscribers, visitors, whatsapp: whatsapp.queued }
   await pool.query('UPDATE events SET announce_summary=? WHERE id=?', [JSON.stringify(summary), eventId])
   return { queued: subscribers + visitors, ...summary }

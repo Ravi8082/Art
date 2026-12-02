@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import '../test-utils/close-pool.js'
 import { retryDelaySeconds } from './outbox.js'
 
 test('retry backoff grows and is capped at one hour', () => {

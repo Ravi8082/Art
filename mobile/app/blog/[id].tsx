@@ -16,7 +16,7 @@ export default function BlogArticleScreen() {
   const [liked, setLiked] = useState(false);
   const [saved, setSaved] = useState(false);
   const [localError, setLocalError] = useState('');
-  useRefreshOnFocus(`blog-${id ?? ''}`);
+  useRefreshOnFocus('blog');
 
   const article = useQuery({
     queryKey: ['blog', 'article', id],

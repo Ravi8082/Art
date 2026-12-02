@@ -3,9 +3,10 @@ import { apiBaseUrl } from './api'
 export type GalleryConfig = { showCuratedArtworks: boolean }
 
 export const defaultGalleryConfig: GalleryConfig = { showCuratedArtworks: false }
+const publicDataRevalidateSeconds = 30
 
 export async function getGalleryConfig(): Promise<GalleryConfig> {
-  const response = await fetch(`${apiBaseUrl}/api/site-settings/gallery`, { cache: 'no-store' })
+  const response = await fetch(`${apiBaseUrl}/api/site-settings/gallery`, { next: { revalidate: publicDataRevalidateSeconds } })
   if (!response.ok) {
     if (response.status === 404) return defaultGalleryConfig
     throw new Error(`Gallery configuration could not be loaded (${response.status}).`)

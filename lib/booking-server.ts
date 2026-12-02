@@ -162,7 +162,7 @@ export async function getExhibitionArchive() {
 }
 
 export async function getGalleryUpcomingEditions() {
-  return (await readJson<GalleryUpcomingEdition[]>('/api/exhibition-archive/upcoming', false, true)) ?? []
+  return (await readJson<GalleryUpcomingEdition[]>('/api/exhibition-archive/upcoming', false)) ?? []
 }
 
 export async function getPublicArtists() {

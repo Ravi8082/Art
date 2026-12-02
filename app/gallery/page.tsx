@@ -4,7 +4,6 @@ import { GalleryPageContent } from '@/components/gallery/gallery-page-content'
 import { getFeaturedArtistDirectory, getCuratedGallery, getExhibitionArchive, getGalleryUpcomingEditions } from '@/lib/booking-server'
 import { getGalleryConfig } from '@/lib/gallery-config'
 
-export const dynamic = 'force-dynamic'
 export const metadata = { title: 'Art Gallery | The Haat of Art', description: 'Explore The Haat of Art exhibition archive: editions, cities, photography, films and featured artists.', alternates: { canonical: '/gallery' } }
 
 export default async function GalleryPage() {

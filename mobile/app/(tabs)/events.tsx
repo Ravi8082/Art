@@ -46,7 +46,7 @@ export default function EventsScreen() {
   const router = useRouter();
   const heroHeight = Math.min(290, Math.max(205, width * 0.58));
   const phaseCardHeight = Math.min(154, Math.max(130, width * 0.35));
-  useRefreshOnFocus('events');
+  useRefreshOnFocus('events-page');
 
   const eventFlow = useQuery({
     queryKey: ['events-page', 'event-flow'],

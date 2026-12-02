@@ -90,42 +90,34 @@ export default function DiscoverScreen() {
     queryFn: async () => (await api.get<{ events: Exhibition[] }>('/events', {
       params: { page: 1, pageSize: 20, upcoming: 'true' },
     })).data.events,
-    refetchInterval: 30_000,
   });
   const artistsQuery = useQuery({
     queryKey: ['home', 'artists'],
     queryFn: loadArtists,
-    refetchInterval: 30_000,
   });
   const homepageQuery = useQuery({
     queryKey: ['home', 'settings'],
     queryFn: async () => (await api.get<{ homepage: HomepageContent | null }>('/site-settings/homepage')).data.homepage,
-    refetchInterval: 30_000,
   });
   const homepageMediaQuery = useQuery({
     queryKey: ['home', 'media'],
     queryFn: async () => (await api.get<Record<string, HomepageMedia>>('/homepage/media')).data,
-    refetchInterval: 30_000,
   });
   const homepageHeroQuery = useQuery({
     queryKey: ['home', 'hero'],
     queryFn: async () => (await api.get<HomepageHero>('/homepage')).data,
-    refetchInterval: 30_000,
   });
   const siteContentQuery = useQuery({
     queryKey: ['home', 'content'],
     queryFn: async () => (await api.get<SiteContent>('/content')).data,
-    refetchInterval: 30_000,
   });
   const blogQuery = useQuery({
     queryKey: ['home', 'published-blogs'],
     queryFn: async () => (await api.get<{ posts: BlogSummary[] }>('/content/blog')).data.posts,
-    refetchInterval: 30_000,
   });
   const siteSettingsQuery = useQuery({
     queryKey: ['home', 'site-settings'],
     queryFn: async () => (await api.get<PublicSiteSettings>('/site-settings')).data,
-    refetchInterval: 30_000,
   });
 
   const events = eventsQuery.data ?? [];

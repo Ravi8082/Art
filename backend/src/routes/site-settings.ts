@@ -97,7 +97,7 @@ export const siteSettingsSchema = z.object({
   }),
 })
 
-contactSettingsRouter.get('/', async (_req, res, next) => {
+contactSettingsRouter.get('/', cachePublic(30), async (_req, res, next) => {
   try {
     const keys = ['contactAddress', 'contactPhone', 'contactEmail', 'contactHours', ...contactSocialFields.map(([, key]) => key)]
     const [rows] = await pool.query<any[]>('SELECT content_key keyName, content_value value FROM site_content WHERE content_key IN (?)', [keys])
@@ -111,7 +111,6 @@ contactSettingsRouter.get('/', async (_req, res, next) => {
       return /^https?:\/\/\S+$/i.test(url) ? [{ label, url }] : []
     })
 
-    res.set('Cache-Control', 'no-store')
     res.json({
       contact: {
         address: values.contactAddress || defaultContactDetails.address,
@@ -147,7 +146,7 @@ highlightsRouter.get('/', cachePublic(30), async (_req, res, next) => {
   } catch (error) { next(error) }
 })
 
-siteSettingsRouter.get('/gallery', async (_req, res, next) => {
+siteSettingsRouter.get('/gallery', cachePublic(30), async (_req, res, next) => {
   try {
     const [rows] = await pool.query<any[]>('SELECT value_json valueJson FROM site_settings WHERE setting_key=?', ['gallery'])
     const config = rows[0] ? galleryConfigSchema.parse(JSON.parse(rows[0].valueJson)) : defaultGalleryConfig

@@ -30,12 +30,17 @@ export function HeroSection({
   const [activeSlide, setActiveSlide] = useState(0)
   const [failedSlides, setFailedSlides] = useState<Record<number, boolean>>({})
   const [videoFailed, setVideoFailed] = useState(false)
+  const [preloadImage, setPreloadImage] = useState<string | null>(null)
   const reduceMotion = useReducedMotion()
   const fallbackImage = '/media/exhibition-gallery.jpeg'
   const gallerySlides = slides.length > 0
     ? slides
     : useFallbackSlides ? [{ image: fallbackImage, alt: 'Visitors discovering art at The Haat of Art' }] : []
   const showVideo = video.enabled && Boolean(video.url) && !videoFailed
+  const activeSlideContent = gallerySlides[activeSlide]
+  const nextSlideImage = gallerySlides.length > 1
+    ? gallerySlides[(activeSlide + 1) % gallerySlides.length].image
+    : null
   const titleWords = `${title} ${accent}`.trim().split(/\s+/)
 
   useEffect(() => {
@@ -45,6 +50,17 @@ export function HeroSection({
     }, 6500)
     return () => window.clearInterval(timer)
   }, [gallerySlides.length, reduceMotion, showVideo])
+
+  useEffect(() => {
+    if (reduceMotion || showVideo || !nextSlideImage) {
+      setPreloadImage(null)
+      return
+    }
+    const timer = window.setTimeout(() => {
+      setPreloadImage(nextSlideImage)
+    }, 2500)
+    return () => window.clearTimeout(timer)
+  }, [nextSlideImage, reduceMotion, showVideo])
 
   useEffect(() => {
     setActiveSlide((current) => Math.min(current, Math.max(0, gallerySlides.length - 1)))
@@ -66,24 +82,34 @@ export function HeroSection({
           controls={!video.autoplay}
           onError={() => setVideoFailed(true)}
         />}
-        {gallerySlides.map((slide, index) => (
+        {!showVideo && activeSlideContent && (
           <Image
-            key={`${slide.image}-${index}`}
-            src={failedSlides[index] ? fallbackImage : slide.image}
-            className={index === activeSlide ? 'is-active' : ''}
-            alt={index === activeSlide ? slide.alt : ''}
-            aria-hidden={index !== activeSlide}
+            key={`${activeSlideContent.image}-${activeSlide}`}
+            src={failedSlides[activeSlide] ? fallbackImage : activeSlideContent.image}
+            className="is-active"
+            alt={activeSlideContent.alt}
             fill
-            sizes="100vw"
-            unoptimized
-            preload={index === 0}
+            sizes="(max-width: 700px) 100vw, (max-width: 900px) 58vw, 59vw"
             loading="eager"
-            fetchPriority={index === 0 ? 'high' : 'auto'}
+            fetchPriority="high"
             onError={() => {
-              if (!failedSlides[index]) setFailedSlides((current) => ({ ...current, [index]: true }))
+              if (!failedSlides[activeSlide]) setFailedSlides((current) => ({ ...current, [activeSlide]: true }))
             }}
           />
-        ))}
+        )}
+        {!showVideo && preloadImage && preloadImage !== activeSlideContent?.image && (
+          <Image
+            key={`preload-${preloadImage}`}
+            src={preloadImage}
+            alt=""
+            fill
+            sizes="(max-width: 700px) 100vw, (max-width: 900px) 58vw, 59vw"
+            loading="eager"
+            fetchPriority="low"
+            aria-hidden="true"
+            style={{ display: 'none' }}
+          />
+        )}
         {!showVideo && gallerySlides[activeSlide]?.caption && <p className="th-hero-caption">{gallerySlides[activeSlide].caption}</p>}
       </div>
       <div className="th-hero-overlay" aria-hidden="true" />

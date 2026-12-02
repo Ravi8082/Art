@@ -194,7 +194,7 @@ export type PublicExhibitionStallCatalog = {
 }
 
 export async function getExhibitionStallCatalog() {
-  return getJson<PublicExhibitionStallCatalog>('/api/exhibitions/stalls', 'no-store')
+  return getJson<PublicExhibitionStallCatalog>('/api/exhibitions/stalls')
 }
 
 export async function getEvents() {
@@ -219,12 +219,12 @@ export function getBlogPost(id: string) {
 }
 
 export async function getPublishedAbout(): Promise<{ state: AboutState; publishedAt: string | null } | null> {
-  const data = await getJson<{ published: { state: AboutState; publishedAt: string | null } | null }>('/api/about', 'no-store')
+  const data = await getJson<{ published: { state: AboutState; publishedAt: string | null } | null }>('/api/about')
   return data?.published ?? null
 }
 
 export async function getContactSettings(): Promise<PublicContactSettings | null> {
-  const data = await getJson<{ contact: PublicContactSettings }>('/api/settings/contact', 'no-store')
+  const data = await getJson<{ contact: PublicContactSettings }>('/api/settings/contact')
   return data?.contact ?? null
 }
 
@@ -252,7 +252,7 @@ function isInvitedGuest(value: unknown): value is InvitedGuest {
 
 export async function getInvitedGuests(page: InvitedGuestsPage): Promise<InvitedGuest[]> {
   try {
-    const response = await fetch(`${apiBaseUrl}/api/invited-guests?page=${page}`, { cache: 'no-store' })
+    const response = await fetch(`${apiBaseUrl}/api/invited-guests?page=${page}`, { next: { revalidate: publicDataRevalidateSeconds } })
     if (!response.ok) throw new Error(`Invited guests API returned ${response.status}`)
     const data: unknown = await response.json()
     if (!Array.isArray(data) || !data.every(isInvitedGuest)) throw new Error('Invited guests API returned an invalid response')
@@ -268,7 +268,7 @@ export async function getInvitedGuests(page: InvitedGuestsPage): Promise<Invited
 
 export async function getMediaPartners(page: MediaPartnerPage): Promise<MediaPartner[]> {
   try {
-    const response = await fetch(`${apiBaseUrl}/api/media-partners?page=${page}`, { cache: 'no-store' })
+    const response = await fetch(`${apiBaseUrl}/api/media-partners?page=${page}`, { next: { revalidate: publicDataRevalidateSeconds } })
     if (!response.ok) throw new Error(`Media partners API returned ${response.status}`)
     const data: unknown = await response.json()
     if (!Array.isArray(data) || !data.every((item) => item
@@ -296,7 +296,7 @@ export async function getMediaPartners(page: MediaPartnerPage): Promise<MediaPar
 }
 
 export async function getEventFlow(): Promise<EventFlowContent | null> {
-  return getJson<EventFlowContent>('/api/event-flow', 'no-store')
+  return getJson<EventFlowContent>('/api/event-flow')
 }
 
 export async function getSiteSettings(): Promise<SiteSettings> {

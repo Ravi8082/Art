@@ -34,6 +34,8 @@ export function FeatureGrid({ items }: { items: HomepageContent['categories'] })
               <SafeImage
                 src={categoryImages[index]}
                 alt={`${title} at The Haat of Art`}
+                fill
+                sizes="(max-width: 700px) 112px, (max-width: 1200px) 33vw, 17vw"
               />
               <span className="th-space-badge">{String(index + 1).padStart(2, '0')} · ART SPACE</span>
             </div>

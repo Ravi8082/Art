@@ -40,9 +40,8 @@ export function HaatHeader() {
   const media = useQuery({
     queryKey: ['home', 'media'],
     queryFn: async () => (await api.get<Record<string, HomepageMedia>>('/homepage/media')).data,
-    staleTime: 0,
+    staleTime: 30_000,
     refetchInterval: 30_000,
-    refetchOnMount: 'always',
     refetchOnReconnect: true,
   });
   const apiLogo = resolveMediaUrl(media.data?.logo?.url);
