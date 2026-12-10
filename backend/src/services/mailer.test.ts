@@ -59,6 +59,23 @@ test('Brevo sends over HTTPS with the key in a header, and errors never contain 
   } finally { globalThis.fetch = realFetch; process.env = saved }
 })
 
+test('Brevo sends HTML and text alternatives together', async () => {
+  const saved = { ...process.env }
+  const realFetch = globalThis.fetch
+  let seenBody = ''
+  Object.assign(process.env, { MAIL_MODE: 'brevo', BREVO_API_KEY: 'test-key', BREVO_SENDER_EMAIL: 'sender@example.com' })
+  try {
+    globalThis.fetch = (async (_url: string | URL | Request, init?: RequestInit) => {
+      seenBody = String(init?.body)
+      return new Response('{"messageId":"1"}', { status: 201 })
+    }) as typeof fetch
+    await sendEmail('to@example.com', 'Subject', 'Plain text', { html: '<p>Rich text</p>' })
+    const body = JSON.parse(seenBody)
+    assert.equal(body.textContent, 'Plain text')
+    assert.equal(body.htmlContent, '<p>Rich text</p>')
+  } finally { globalThis.fetch = realFetch; process.env = saved }
+})
+
 test('session cookie is httpOnly, signed, host-only and secure in production', () => {
   const production = sessionCookieOptions({ NODE_ENV: 'production' })
   assert.equal(production.httpOnly, true)

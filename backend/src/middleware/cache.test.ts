@@ -7,11 +7,12 @@ function createMemoryBackend() {
   let version = '0'
   let available = true
   const entries = new Map<string, string>()
+  const ttlValues: number[] = []
   const backend: PublicCacheBackend = {
     isAvailable: () => available,
     getVersion: async () => version,
     get: async (key) => entries.get(key) ?? null,
-    set: async (key, value) => { entries.set(key, value) },
+    set: async (key, value, ttlSeconds) => { entries.set(key, value); ttlValues.push(ttlSeconds) },
     acquire: async () => true,
     release: async () => {},
     key: (currentVersion, url) => `${currentVersion}:${url}`,
@@ -19,6 +20,7 @@ function createMemoryBackend() {
   }
   return {
     backend,
+    ttlValues,
     invalidate() { version = String(Number(version) + 1) },
     setAvailable(value: boolean) { available = value },
   }
@@ -29,6 +31,8 @@ async function dispatch(
   url: string,
   headers: Record<string, string>,
   createBody: () => unknown,
+  maxTtlSeconds = 60,
+  ttlSeconds = 30,
 ) {
   const request = Object.create(null) as Request
   Object.assign(request, {
@@ -59,11 +63,17 @@ async function dispatch(
     },
   })
 
-  await createCachePublic(backend)(30)(request, response, () => {
+  await createCachePublic(backend, maxTtlSeconds)(ttlSeconds)(request, response, () => {
     response.json(createBody())
   })
   return { body, headers: responseHeaders }
 }
+
+test('public cache TTL is capped at the configured maximum', async () => {
+  const cache = createMemoryBackend()
+  await dispatch(cache.backend, '/public', {}, () => ({ fresh: true }), 5, 30)
+  assert.deepEqual(cache.ttlValues, [5])
+})
 
 test('public cache serves hits and version changes invalidate prior entries', async () => {
   const cache = createMemoryBackend()

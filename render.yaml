@@ -61,7 +61,7 @@ services:
       - key: REDIS_CONNECT_TIMEOUT_MS
         value: "5000"
       - key: PUBLIC_CACHE_MAX_TTL_SECONDS
-        value: "60"
+        value: "5"
       # No real email or WhatsApp is sent until you set MAIL_MODE=brevo + BREVO_* / WHATSAPP_* yourself.
       - key: MAIL_MODE
         value: log

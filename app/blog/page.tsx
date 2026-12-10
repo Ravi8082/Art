@@ -3,7 +3,7 @@ import { BlogHero, BlogWorkflow, ShareStoryCTA } from '@/components/blog/blog-se
 import { BlogListing } from '@/components/blog/blog-listing'
 import { getBlogPosts, getShell } from '@/lib/api'
 
-export const revalidate = 30
+export const revalidate = 5
 export const metadata = { title: 'Art Blog – Stories, Tips & Art Fest News | The Haat of Art', description: 'Stories, insights and tips for artists and art lovers, plus news from The Haat of Art art fests and exhibitions.', alternates: { canonical: '/blog' } }
 
 export default async function BlogPage() {

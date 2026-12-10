@@ -1,8 +1,8 @@
 'use client'
 
-import { createContext, Fragment, useContext, useEffect, useRef, useState, type FormEvent, type ImgHTMLAttributes, type ReactNode, type SyntheticEvent } from 'react'
+import { createContext, Fragment, useContext, useEffect, useRef, useState, useTransition, type FormEvent, type ImgHTMLAttributes, type ReactNode, type SyntheticEvent } from 'react'
 import Link from 'next/link'
-import { usePathname } from 'next/navigation'
+import { usePathname, useRouter } from 'next/navigation'
 import { ArrowUp, Clock, Mail, MapPin, Menu, Phone, Search, TicketCheck, UserRound, X } from 'lucide-react'
 import { useSiteSettings } from '@/components/site-settings-provider'
 import { MagneticLink } from '@/components/motion/magnetic-link'
@@ -102,9 +102,24 @@ function PublicShellFrame({ children, logoUrl = '/media/logo.png', logoAlt = 'Th
   const [status, setStatus] = useState('')
   const [subscribing, setSubscribing] = useState(false)
   const pathname = usePathname()
+  const router = useRouter()
+  const [isRefreshing, startTransition] = useTransition()
   const NewsletterHeading = homepage || pathname === '/artists' || pathname === '/gallery' || pathname === '/contact' ? 'h2' : 'h3'
   const [heroVisible, setHeroVisible] = useState(false)
   useEffect(() => setOpen(false), [pathname])
+  useEffect(() => {
+    const refreshPublicData = () => {
+      if (document.visibilityState === 'visible' && !isRefreshing) {
+        startTransition(() => router.refresh())
+      }
+    }
+    const interval = window.setInterval(refreshPublicData, 5000)
+    document.addEventListener('visibilitychange', refreshPublicData)
+    return () => {
+      window.clearInterval(interval)
+      document.removeEventListener('visibilitychange', refreshPublicData)
+    }
+  }, [isRefreshing, router, startTransition])
   useEffect(() => {
     if (!open) return
     const previousOverflow = document.body.style.overflow
@@ -236,7 +251,7 @@ function PublicShellFrame({ children, logoUrl = '/media/logo.png', logoAlt = 'Th
                 : <PublicLogoImage src={logoUrl} alt="" width={120} height={56} loading="eager" fetchPriority="high" decoding="async" />
               : <span aria-hidden="true">H</span>}
             {usePublicChrome
-              ? <span className="public-brand-copy"><strong>{logoAlt}</strong><small>Art · Culture · Creativity</small></span>
+              ? <span className="public-brand-copy"><strong>{logoAlt.replace(/\s+logo$/i, '')}</strong><small>Art · Culture · Creativity</small></span>
               : <span className="public-brand-name">{logoAlt}</span>}
           </Link>
           <nav className="public-nav" aria-label="Main navigation">

@@ -135,12 +135,12 @@ export function createCachePublic(backend: PublicCacheBackend, maxTtlSeconds = 6
   }
 }
 
-const maxTtlSeconds = Number(process.env.PUBLIC_CACHE_MAX_TTL_SECONDS ?? 60)
-if (!Number.isInteger(maxTtlSeconds) || maxTtlSeconds < 1 || maxTtlSeconds > 3600) {
+const configuredMaxTtlSeconds = Number(process.env.PUBLIC_CACHE_MAX_TTL_SECONDS ?? 5)
+if (!Number.isInteger(configuredMaxTtlSeconds) || configuredMaxTtlSeconds < 1 || configuredMaxTtlSeconds > 3600) {
   throw new Error('PUBLIC_CACHE_MAX_TTL_SECONDS must be an integer between 1 and 3600')
 }
 
-const createPublicCacheMiddleware = createCachePublic(publicCacheBackend, maxTtlSeconds)
+const createPublicCacheMiddleware = createCachePublic(publicCacheBackend, Math.min(configuredMaxTtlSeconds, 5))
 export const cachePublic = createPublicCacheMiddleware
 
 export function getPublicCacheStats() {

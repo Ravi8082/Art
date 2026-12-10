@@ -29,15 +29,8 @@ export function WelcomeExperience({ pathname }: { pathname: string }) {
   const [conciergeOpen, setConciergeOpen] = useState(false)
 
   useEffect(() => {
-    let seen = false
-    try {
-      seen = window.sessionStorage.getItem(introSeenKey) === 'true'
-    } catch (error) {
-      console.error('[welcome-intro] Could not read session storage', error)
-    }
-
-    setConciergeEnabled(pathname !== '/' || seen)
-    if (pathname === '/' && !seen && !dismissedInSession.current) setIntroVisible(true)
+    setIntroVisible(false)
+    setConciergeEnabled(true)
   }, [pathname])
 
   useEffect(() => {

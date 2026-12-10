@@ -1,3 +1,3 @@
-export function isAndroidExpoGo(platform: string, appOwnership: string | null | undefined) {
-  return platform === 'android' && appOwnership === 'expo';
+export function isAndroidExpoGo(platform: string, runningInExpoGo: boolean) {
+  return platform === 'android' && runningInExpoGo;
 }

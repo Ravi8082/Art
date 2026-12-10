@@ -41,7 +41,7 @@ const featuredEditions: ExhibitionCard[] = [
   {
     id: 'india-art-exhibition-tour-2027',
     title: 'The Haat of Art — India Art Exhibition Tour 2027',
-    description: 'A multi-city celebration of Indian art, traditional crafts and contemporary creativity—bringing artists, collectors and art lovers together across India.',
+    description: '',
     venue: 'Multiple Exhibition Venues — India Tour',
     startsAt: '2027-01-15T00:00:00.000Z',
     endsAt: '2027-01-17T23:59:59.000Z',
@@ -85,27 +85,17 @@ function dateRange(startsAt: string | null, endsAt: string | null) {
   return `${first.day} ${first.month} ${first.year}–${last.day} ${last.month} ${last.year}`
 }
 
-function displayDescription(event: ExhibitionCard) {
-  const isTourAnnouncement = /india art exhibition tour 2027/i.test(event.title)
-  const containsRegistrationCopy = /categories:|registration:|demo configuration/i.test(event.description)
-  if (isTourAnnouncement && containsRegistrationCopy) {
-    return 'A multi-city celebration of Indian art, traditional crafts and contemporary creativity—bringing artists, collectors and art lovers together across India.'
-  }
-  return event.description
-}
-
 export function UpcomingExhibitions({ items, unavailable }: { items: ExhibitionCard[]; unavailable: boolean }) {
   const [now, setNow] = useState(() => Date.now())
   const activeItems = useMemo(
-    () => featuredEditions
-      .map((featured) => {
-        const liveMatch = items.find((item) => item.title.trim().toLowerCase() === featured.title.toLowerCase())
-        return liveMatch
-          ? { ...featured, image: liveMatch.image || featured.image, alt: liveMatch.alt || featured.alt }
-          : featured
-      })
+    () => (items.length > 0 ? items : featuredEditions)
       .filter((item) => hasNotExpired(item.endsAt, now))
-      .sort((a, b) => Date.parse(a.startsAt ?? '') - Date.parse(b.startsAt ?? '')),
+      .sort((a, b) => {
+        const startA = Date.parse(a.startsAt ?? '')
+        const startB = Date.parse(b.startsAt ?? '')
+        return (Number.isFinite(startA) ? startA : Number.POSITIVE_INFINITY)
+          - (Number.isFinite(startB) ? startB : Number.POSITIVE_INFINITY)
+      }),
     [items, now],
   )
 
@@ -142,7 +132,6 @@ export function UpcomingExhibitions({ items, unavailable }: { items: ExhibitionC
                     <p className="th-event-venue"><MapPin size={14} /> {event.venue}</p>
                   </div>
                   <h3 className="th-event-title">{event.title}</h3>
-                  <p className="th-event-description line-clamp-3">{displayDescription(event)}</p>
                   <div className="th-event-actions">
                     <Link className="th-btn th-btn-sm" href="/book-your-stall">Book Stall</Link>
                     <Link className="th-btn-outline th-btn-sm" href="/indore">Visitor Pass</Link>

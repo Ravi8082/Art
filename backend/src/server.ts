@@ -173,13 +173,13 @@ app.get('/ready', async (_req, res) => {
     cache: getPublicCacheStats(),
   })
 })
-// SECURITY: Read-only page data fans out server-side, so allow higher read caps while keeping writes strict; identity remains normalized IP or verified JWT subject.
+// Five-second public refreshes fan out to cached reads; keep read capacity high while writes stay strict.
 app.use('/api', createRateLimit({
   windowMs: 60 * 1000,
   limit: (req) => {
     const authenticated = Boolean(rateLimitUserId(req))
     const readOnly = ['GET', 'HEAD', 'OPTIONS'].includes(req.method)
-    if (readOnly) return authenticated ? 300 : 120
+    if (readOnly) return 600
     return authenticated ? 100 : 20
   },
   keyGenerator: (req) => {

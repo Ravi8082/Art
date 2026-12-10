@@ -69,6 +69,7 @@ export function HeroSection({
   useEffect(() => setVideoFailed(false), [video.url])
 
   return (
+    <>
     <section className="th-hero th-hero-editorial th-hero-immersive" id="top">
       <div className={`th-hero-media${showVideo ? ' is-video-enabled' : ''}`}>
         {showVideo && <video
@@ -128,9 +129,7 @@ export function HeroSection({
             </motion.span>
           ))}
         </h1>
-        <p className="th-hero-text">
-          {intro}
-        </p>
+        <p className="th-hero-text">{intro}</p>
         <div className="th-hero-actions">
           <MagneticLink className="th-btn" href="/exhibitions">Explore Exhibitions <ArrowRight size={16} /></MagneticLink>
           <MagneticLink className="th-hero-glass-btn" href="/exhibitions">Exhibit With Us</MagneticLink>
@@ -145,5 +144,9 @@ export function HeroSection({
         ))}
       </div>
     </section>
+    <div className="th-hero-intro-band">
+      <p>{intro}</p>
+    </div>
+    </>
   )
 }

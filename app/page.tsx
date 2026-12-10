@@ -111,11 +111,11 @@ export default async function Page() {
     getMediaPartners('home'),
   ])
   const [eventsResult, mediaResult, contentResult, homepageExhibitionsResult, heroMediaResult] = await Promise.allSettled([
-    fetch(`${apiBaseUrl}/api/events`, { next: { revalidate: 30 } }),
-    fetch(`${apiBaseUrl}/api/homepage/media`, { next: { revalidate: 30 } }),
-    fetch(`${apiBaseUrl}/api/content`, { next: { revalidate: 30 } }),
-    fetch(`${apiBaseUrl}/api/homepage/exhibitions`, { next: { revalidate: 30 } }),
-    fetch(`${apiBaseUrl}/api/homepage`, { next: { revalidate: 30 } }),
+    fetch(`${apiBaseUrl}/api/events`, { next: { revalidate: 5 } }),
+    fetch(`${apiBaseUrl}/api/homepage/media`, { next: { revalidate: 5 } }),
+    fetch(`${apiBaseUrl}/api/content`, { next: { revalidate: 5 } }),
+    fetch(`${apiBaseUrl}/api/homepage/exhibitions`, { next: { revalidate: 5 } }),
+    fetch(`${apiBaseUrl}/api/homepage`, { next: { revalidate: 5 } }),
   ])
   let content: SiteContent = { text: {}, artists: [], artworks: [] }
   let homepageHeroMedia: HomepageHeroMedia = defaultHomepageHeroMedia

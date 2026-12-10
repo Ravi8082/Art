@@ -9,10 +9,10 @@ import { apiBaseUrl, formatDate, getShell } from '@/lib/api'
 import type { LiveEvent } from '@/lib/indore-live'
 import styles from '@/components/visitor-pass-booking.module.css'
 
-export const revalidate = 30
+export const revalidate = 5
 
 async function getPassEvent(slug: string): Promise<LiveEvent | null> {
-  const response = await fetch(`${apiBaseUrl}/api/exhibitions/nearest`, { next: { revalidate: 30 } }).catch(() => null)
+  const response = await fetch(`${apiBaseUrl}/api/exhibitions/nearest`, { next: { revalidate: 5 } }).catch(() => null)
   if (!response?.ok) return null
   const result = await response.json() as { events: LiveEvent[] }
   return result.events.find((event) => event.slug === slug) ?? null
@@ -73,7 +73,7 @@ export default async function EventPassPage({ params }: { params: Promise<{ slug
               <span><CalendarDays size={16} aria-hidden="true" />{sameDay ? formatDate(event.startsAt) : `${formatDate(event.startsAt)} – ${formatDate(event.endsAt)}`}</span>
               <span><MapPin size={16} aria-hidden="true" />{venueAddress}</span>
             </div>
-            <p className={styles.heroNote}>Your QR pass is valid for one entry on the selected exhibition day.</p>
+            <p className={styles.heroNote}>Your QR pass allows one entry total on any day within the exhibition dates.</p>
           </div>
         </header>
         <div className={styles.main}>

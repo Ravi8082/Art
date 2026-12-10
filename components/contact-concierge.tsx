@@ -1,30 +1,9 @@
 'use client'
 
-import { useRef, useState } from 'react'
-import { ArrowRight, Building2, Clock3, Handshake, Mail, MapPin, MessageCircle, Palette, Phone } from 'lucide-react'
+import { useState } from 'react'
+import { Clock3, Mail, MapPin, MessageCircle, Phone } from 'lucide-react'
 import { ContactForm } from '@/components/contact-form'
 import type { PublicContactSettings } from '@/lib/api'
-
-const departments = [
-  {
-    title: 'Exhibition & Stall Desk',
-    description: 'Stall bookings, event editions and visitor enquiries.',
-    category: 'Exhibition/Stall Booking',
-    Icon: Building2,
-  },
-  {
-    title: 'Artist Curation & Roster',
-    description: 'Artist profiles, portfolio submissions and roster support.',
-    category: 'Artist',
-    Icon: Palette,
-  },
-  {
-    title: 'Brand & Gallery Partnerships',
-    description: 'Sponsorship, venues and cultural collaborations.',
-    category: 'Partnership',
-    Icon: Handshake,
-  },
-]
 
 type ContactConciergeProps = {
   contact: PublicContactSettings
@@ -33,42 +12,10 @@ type ContactConciergeProps = {
 
 export function ContactConcierge({ contact, notice }: ContactConciergeProps) {
   const [category, setCategory] = useState('General')
-  const formSection = useRef<HTMLElement | null>(null)
-
-  function chooseDepartment(value: string) {
-    setCategory(value)
-    const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'
-    formSection.current?.scrollIntoView({ behavior, block: 'start' })
-  }
 
   return (
     <>
-      <section className="ct-departments" aria-labelledby="ct-departments-title">
-        <div className="ct-departments-heading">
-          <p className="ct-section-kicker">Choose your desk</p>
-          <h2 id="ct-departments-title">A good conversation starts here.</h2>
-        </div>
-        <div className="ct-department-grid">
-          {departments.map(({ title, description, category: value, Icon }) => (
-            <button
-              className={`ct-department-card${category === value ? ' is-selected' : ''}`}
-              type="button"
-              key={value}
-              aria-pressed={category === value}
-              onClick={() => chooseDepartment(value)}
-            >
-              <span className="ct-department-icon"><Icon size={20} strokeWidth={1.5} aria-hidden="true" /></span>
-              <span className="ct-department-copy">
-                <strong>{title}</strong>
-                <small>{description}</small>
-              </span>
-              <ArrowRight className="ct-department-arrow" size={18} aria-hidden="true" />
-            </button>
-          ))}
-        </div>
-      </section>
-
-      <section className="ct-main" id="enquiry-form" ref={formSection} aria-labelledby="ct-form-title">
+      <section className="ct-main" id="enquiry-form" aria-labelledby="ct-form-title">
         <div className="ct-form-panel">
           <p className="ct-section-kicker">Your enquiry</p>
           <h2 id="ct-form-title">Tell us what you have in <em>mind.</em></h2>

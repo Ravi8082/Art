@@ -1,9 +1,7 @@
 import Link from 'next/link'
-import { ArrowDown, ArrowRight, Clock3 } from 'lucide-react'
+import { ArrowRight } from 'lucide-react'
 import type { EventFlowContent, InvitedGuest } from '@/lib/api'
 import { apiBaseUrl } from '@/lib/api'
-
-const jumpLabels = ['Spatial Setup', 'VIP Preview', 'Live Art', 'Award Gala', 'Grand Closing']
 
 function imageSource(path: string) {
   if (/^https?:\/\//i.test(path)) return path
@@ -25,12 +23,12 @@ function guestCeremonies(guest: InvitedGuest) {
   const summary = `${guest.roleSummary} ${guest.designation}`.toLowerCase()
   const ceremonies: string[] = []
   if (/inaugur|lamp-light|chief guest|collector preview/.test(summary)) {
-    ceremonies.push('Day 1 · Red-Carpet Inauguration')
+    ceremonies.push('Red-Carpet Inauguration')
   }
   if (/certificate|closing|felicit|award|memento/.test(summary)) {
-    ceremonies.push('Day 3 · Grand Award Gala')
+    ceremonies.push('Grand Award Gala')
   }
-  return ceremonies.length ? ceremonies : ['Day 1 · Collector Preview']
+  return ceremonies.length ? ceremonies : ['Collector Preview']
 }
 
 function isPublishableGuest(guest: InvitedGuest) {
@@ -100,52 +98,11 @@ export function EventFlowPage({ content, guests }: { content: EventFlowContent; 
         </section>
       )}
 
-      <section className="event-flow-journey" aria-label="Five phases of the exhibition">
-        <div className="event-flow-phase-nav-wrap">
-          <nav className="event-flow-phase-tabs" aria-label="Jump to exhibition phase">
-            {content.phases.map((phase, index) => (
-              <a href={`#${phase.id}`} key={phase.id}>
-                <span>{phase.number}</span>{jumpLabels[index] ?? phase.title}<ArrowDown size={13} aria-hidden="true" />
-              </a>
-            ))}
-          </nav>
-        </div>
-        <div className="event-flow-section-heading">
-          <p className="event-flow-kicker">THE THREE-DAY GRAND PRODUCTION</p>
-          <h2>A national showcase, shaped in five acts</h2>
-          <p>From the first lighting check to the final collector handover, each phase brings artists, audiences and partners together.</p>
-        </div>
-        <div className="event-flow-phase-list">
-          {content.phases.map((phase, index) => (
-            <article className={`event-flow-phase${index % 2 === 1 ? ' is-reversed' : ''}`} id={phase.id} key={phase.id}>
-              <div className="event-flow-phase-card">
-                <div className="event-flow-phase-image">
-                  <img src={imageSource(phase.imageUrl)} alt={`${phase.title} at The Haat of Art`} loading="lazy" />
-                  <span className="event-flow-phase-badge">{phase.number} / 05</span>
-                </div>
-                <div className="event-flow-phase-copy">
-                  <p className="event-flow-phase-index">PHASE {phase.number} <span>·</span> THE HAAT OF ART</p>
-                  <span className="event-flow-time"><Clock3 size={15} aria-hidden="true" />{phase.timeframe}</span>
-                  <h2>{phase.title}</h2>
-                  <p>{phase.introduction}</p>
-                  <ul>{phase.activities.map((activity) => <li key={activity}>{activity}</li>)}</ul>
-                  {featuredGuests.length > 0 && (phase.id === 'inauguration' || phase.id === 'felicitation') && (
-                    <Link className="event-flow-guest-reference" href="#event-flow-guests">
-                      Meet our featured guests <ArrowRight size={15} aria-hidden="true" />
-                    </Link>
-                  )}
-                </div>
-              </div>
-            </article>
-          ))}
-        </div>
-      </section>
-
       <section className="event-flow-schedule">
         <div className="event-flow-section-heading">
           <p className="event-flow-kicker">A TYPICAL THREE-DAY EDITION</p>
           <h2>The programme, at a glance</h2>
-          <p>Timings may be refined for each city edition; the exhibition team shares confirmed details with participants.</p>
+          <p>Explore three days of exhibitions, artist-led sessions, workshops and cultural celebration.</p>
         </div>
         <div className="event-flow-day-grid">
           {content.schedule.map((day) => (
@@ -156,9 +113,8 @@ export function EventFlowPage({ content, guests }: { content: EventFlowContent; 
               </header>
               <ul>
                 {day.items.map((item, index) => (
-                  <li key={`${item.time}-${index}`}>
-                    <span className="event-flow-period">{item.period}</span>
-                    <time>{item.time}</time>
+                  <li key={`${day.day}-${index}`}>
+                    <span className="event-flow-session-number" aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>
                     <p>{item.activity}</p>
                   </li>
                 ))}

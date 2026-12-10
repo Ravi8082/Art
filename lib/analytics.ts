@@ -1,6 +1,6 @@
 const apiBase = (process.env.NEXT_PUBLIC_BACKEND_API_URL ?? 'http://localhost:4000').replace(/\/$/, '')
-const CONSENT_KEY = 'haat.analytics-consent.v1'
-export const META_AD_CONSENT_KEY = 'haat.meta-ads-consent.v1'
+const CONSENT_KEY = 'haat.analytics-consent.v2'
+export const META_AD_CONSENT_KEY = 'haat.meta-ads-consent.v2'
 const VISITOR_KEY = 'haat.analytics-visitor.v1'
 const ATTRIBUTION_KEY = 'haat.analytics-attribution.v1'
 const VISITOR_MAX_AGE_MS = 90 * 24 * 60 * 60 * 1000

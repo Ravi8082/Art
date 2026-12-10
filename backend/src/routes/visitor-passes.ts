@@ -14,7 +14,7 @@ const registerLimit = rateLimit({ windowMs: 60 * 60 * 1000, limit: 8, standardHe
 const openEventWhere = `e.status IN ('APPROVED','PUBLISHED') AND e.ends_at>=UTC_TIMESTAMP()
   AND (e.registration_deadline IS NULL OR e.registration_deadline>UTC_TIMESTAMP())`
 const freePerksDefault = [
-  '3-day exhibition access',
+  'One entry on any exhibition day',
   'Live art demonstrations',
   'Artist gallery walkthroughs',
 ]

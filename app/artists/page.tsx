@@ -5,7 +5,7 @@ import { getFeaturedArtistDirectory } from '@/lib/booking-server'
 
 export const metadata = { title: 'Curated Artist Roster | The Haat of Art', description: 'Meet the artists shaping India’s living canvas through painting, sculpture, folk art and contemporary practice.', alternates: { canonical: '/artists' } }
 
-export const revalidate = 30
+export const revalidate = 5
 
 export default async function ArtistsPage() {
   const artists = await getFeaturedArtistDirectory()

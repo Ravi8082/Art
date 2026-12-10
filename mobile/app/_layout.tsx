@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-quer
 import { useFonts } from 'expo-font';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Platform } from 'react-native';
-import Constants from 'expo-constants';
+import { isRunningInExpoGo } from 'expo';
 import * as Notifications from 'expo-notifications';
 import {
   PlusJakartaSans_400Regular,
@@ -110,7 +110,7 @@ function NotificationLifecycle() {
 
   useEffect(() => {
     if (Platform.OS === 'web') return;
-    const androidExpoGo = isAndroidExpoGo(Platform.OS, Constants.appOwnership);
+    const androidExpoGo = isAndroidExpoGo(Platform.OS, isRunningInExpoGo());
 
     const received = Notifications.addNotificationReceivedListener(() => {
       void queryClient.invalidateQueries({ queryKey: ['notifications'] });

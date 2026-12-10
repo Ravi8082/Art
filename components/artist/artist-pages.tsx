@@ -1,5 +1,4 @@
 import Link from 'next/link'
-import { ArrowRight } from 'lucide-react'
 import { SafeImage } from '@/components/home/safe-image'
 import type { DirectoryArtist } from '@/lib/booking-server'
 import { adminNav, adminRows, artistNav, artworks, dashStats, plans, profileStats, profileTabs, stepNames } from '@/lib/demo-artist'
@@ -65,7 +64,6 @@ export function ArtistSpotlight({ artist }: { artist?: DirectoryArtist }) {
         <p className="ar-spotlight-meta">{artist.city} · {artist.medium}</p>
         {artist.spotlightQuote && <blockquote>“{artist.spotlightQuote}”</blockquote>}
         <p className="ar-spotlight-works"><strong>{artist.artworkCount}</strong> Exhibited Works</p>
-        <Link className="ar-spotlight-link" href={`/artists/${artist.slug}`}>View Artist Monograph <ArrowRight size={17} /></Link>
       </div>
     </section>
   )

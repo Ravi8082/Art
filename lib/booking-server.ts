@@ -13,7 +13,7 @@ async function readJson<T>(path: string, forwardCookie: boolean, noStore = false
     }
     const response = await fetch(`${serverApiBaseUrl}${path}`, forwardCookie || noStore
       ? { headers, cache: 'no-store' }
-      : { headers, next: { revalidate: 30 } })
+      : { headers, next: { revalidate: 5 } })
     if (!response.ok) return null
     return await response.json() as T
   } catch {

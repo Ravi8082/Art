@@ -1,5 +1,7 @@
 import axios from 'axios';
 import type { AxiosError, InternalAxiosRequestConfig } from 'axios';
+import { Platform } from 'react-native';
+import { defaultApiUrlForPlatform } from '@/lib/api-url';
 import {
   clearStoredTokens,
   getAccessToken,
@@ -9,7 +11,7 @@ import {
 } from '@/lib/secure-tokens';
 import { useSessionStore } from '@/store/session';
 
-const configuredApiUrl = process.env.EXPO_PUBLIC_API_URL?.trim() || 'http://localhost:4000/api';
+const configuredApiUrl = process.env.EXPO_PUBLIC_API_URL?.trim() || defaultApiUrlForPlatform(Platform.OS);
 
 let parsedApiUrl: URL;
 try {

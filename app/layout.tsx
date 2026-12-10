@@ -5,7 +5,7 @@ import './globals.css'
 import './home.css'
 import './role-dashboard.css'
 import './analytics-consent.css'
-import { getShell, getSiteSettings } from '@/lib/api'
+import { getShell, getSiteSettings, getVisitorPromotionEvents } from '@/lib/api'
 import { themeCss } from '@/lib/site-settings'
 import { SiteSettingsProvider } from '@/components/site-settings-provider'
 import { SiteChrome } from '@/components/site-chrome'
@@ -71,7 +71,7 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode
 }>) {
-  const [settings, { shell }] = await Promise.all([getSiteSettings(), getShell()])
+  const [settings, { shell }, promotionEvents] = await Promise.all([getSiteSettings(), getShell(), getVisitorPromotionEvents()])
   // SECURITY: Reuse the per-request nonce from Proxy for the fixed theme CSS and JSON-LD script.
   const nonce = (await headers()).get('x-nonce') ?? undefined
   return (
@@ -83,7 +83,7 @@ export default async function RootLayout({
         <SiteSettingsProvider value={settings}>
           <SiteChrome logoUrl={shell.logoUrl} logoAlt={shell.logoAlt} footerLocations={shell.footerLocations}>{children}</SiteChrome>
         </SiteSettingsProvider>
-        <AnalyticsConsent />
+        <AnalyticsConsent events={promotionEvents} />
       </body>
     </html>
   )

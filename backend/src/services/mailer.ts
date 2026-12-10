@@ -15,6 +15,7 @@ const transport = process.env.SMTP_HOST ? nodemailer.createTransport({
 }) : null
 
 export type EmailProvider = 'brevo' | 'smtp' | 'none'
+export type EmailOptions = { html?: string }
 
 // MAIL_MODE=brevo|smtp selects a provider explicitly. Any other value (including the documented "log") keeps the
 // legacy behaviour: SMTP when SMTP_HOST is set, otherwise nothing is sent.
@@ -30,12 +31,18 @@ function brevoSender(env: NodeJS.ProcessEnv) {
   return { email, name: env.BREVO_SENDER_NAME?.trim() || /^([^<]+)</.exec(env.MAIL_FROM ?? '')?.[1]?.trim() || 'The Haat of Art' }
 }
 
-async function sendViaBrevo(to: string, subject: string, text: string) {
+async function sendViaBrevo(to: string, subject: string, text: string, options: EmailOptions) {
   const sender = brevoSender(process.env)!
   const response = await fetch('https://api.brevo.com/v3/smtp/email', {
     method: 'POST',
     headers: { 'api-key': process.env.BREVO_API_KEY!, 'content-type': 'application/json', accept: 'application/json' },
-    body: JSON.stringify({ sender, to: [{ email: to }], subject, textContent: text }),
+    body: JSON.stringify({
+      sender,
+      to: [{ email: to }],
+      subject,
+      textContent: text,
+      ...(options.html ? { htmlContent: options.html } : {}),
+    }),
     signal: AbortSignal.timeout(10_000),
   })
   // The response body is never included in errors so provider details or keys cannot leak into logs.
@@ -43,15 +50,21 @@ async function sendViaBrevo(to: string, subject: string, text: string) {
   return { configured: true, accepted: true }
 }
 
-export async function sendEmail(to: string, subject: string, text: string) {
+export async function sendEmail(to: string, subject: string, text: string, options: EmailOptions = {}) {
   const provider = selectEmailProvider()
-  if (provider === 'brevo') return sendViaBrevo(to, subject, text)
+  if (provider === 'brevo') return sendViaBrevo(to, subject, text, options)
   if (provider !== 'smtp' || !transport) return { configured: false, accepted: false }
-  const result = await transport.sendMail({ from: process.env.SMTP_FROM ?? process.env.MAIL_FROM ?? 'Haat of Art <no-reply@localhost>', to, subject, text })
+  const result = await transport.sendMail({
+    from: process.env.SMTP_FROM ?? process.env.MAIL_FROM ?? 'Haat of Art <no-reply@localhost>',
+    to,
+    subject,
+    text,
+    ...(options.html ? { html: options.html } : {}),
+  })
   return { configured: true, accepted: result.accepted.includes(to) }
 }
 
-export async function queueEmail(to: string, template: string, text: string, options: { whatsapp?: 'always' | 'consented' | 'off'; whatsappPhone?: string } = {}) {
+export async function queueEmail(to: string, template: string, text: string, options: { whatsapp?: 'always' | 'consented' | 'off'; whatsappPhone?: string; html?: string } = {}) {
   const mode = options.whatsapp ?? 'always'
   if (mode !== 'off') {
     const message = `${template}\n\n${text}`
@@ -65,7 +78,7 @@ export async function queueEmail(to: string, template: string, text: string, opt
   let delivered = false
   let reason: string | undefined
   try {
-    const result = await sendEmail(to, template, text)
+    const result = await sendEmail(to, template, text, { html: options.html })
     if (!result.configured) reason = 'SMTP not configured'
     else if (!result.accepted) reason = 'Email provider did not accept the recipient'
     else delivered = true

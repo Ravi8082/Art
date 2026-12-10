@@ -3,7 +3,7 @@ import { apiBaseUrl } from './api'
 export type GalleryConfig = { showCuratedArtworks: boolean }
 
 export const defaultGalleryConfig: GalleryConfig = { showCuratedArtworks: false }
-const publicDataRevalidateSeconds = 30
+const publicDataRevalidateSeconds = 5
 
 export async function getGalleryConfig(): Promise<GalleryConfig> {
   const response = await fetch(`${apiBaseUrl}/api/site-settings/gallery`, { next: { revalidate: publicDataRevalidateSeconds } })

@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import Link from 'next/link'
 import QRCode from 'qrcode'
 import { ArrowRight, CalendarDays, CheckCircle2, Clock, MapPin, QrCode, TicketCheck, Users } from 'lucide-react'
@@ -17,7 +17,7 @@ const fallbackPassConfig: NonNullable<LiveEvent['passConfig']> = {
   paidPrice: 499,
   paidCapacity: null,
   paidRemaining: null,
-  freePerks: ['3-day exhibition access', 'Live art demonstrations', 'Artist gallery walkthroughs'],
+  freePerks: ['One entry on any exhibition day', 'Live art demonstrations', 'Artist gallery walkthroughs'],
   paidPerks: ['Priority fast-track entry', 'Opening-day collector preview access', 'Printed exhibition catalog', 'Reserved workshop seat'],
 }
 
@@ -52,87 +52,10 @@ function cleanOptionText(value: string) {
     .trim()
 }
 
-function displayDate(value: string) {
-  return new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(value))
-}
-
-function dayInputValue(value: string) {
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Asia/Kolkata',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).formatToParts(new Date(value))
-  const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((item) => item.type === type)?.value ?? ''
-  return `${part('year')}-${part('month')}-${part('day')}`
-}
-
-function eventVisitDays(startsAt: string, endsAt: string) {
-  const firstDay = dayInputValue(startsAt)
-  const lastDay = dayInputValue(endsAt)
-  const first = Date.parse(`${firstDay}T00:00:00Z`)
-  const last = Date.parse(`${lastDay}T00:00:00Z`)
-  if (!Number.isFinite(first) || !Number.isFinite(last) || last < first) return []
-  const days: string[] = []
-  for (let timestamp = first; timestamp <= last; timestamp += 86_400_000) {
-    days.push(new Date(timestamp).toISOString().slice(0, 10))
-  }
-  return days
-}
-
-function visitDayLabel(day: string) {
-  const date = new Date(`${day}T12:00:00Z`)
-  const dateLabel = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', day: '2-digit', month: 'short' }).format(date)
-  const weekday = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', weekday: 'short' }).format(date)
-  return `${dateLabel} · ${weekday}`
-}
-
 function eventLocation(event: LiveEvent) {
   const state = splitPlaces(event.state)[0] || 'India'
   const city = splitPlaces(event.city)[0] || eventCity(event)
   return `${state} · ${city}`
-}
-
-type FinderPlace = { key: string; label: string; state: string; city: string }
-
-const quickFinderPlaces: FinderPlace[] = [
-  { key: 'karnataka|bengaluru', label: 'Karnataka · Bengaluru', state: 'Karnataka', city: 'Bengaluru' },
-  { key: 'maharashtra|mumbai', label: 'Maharashtra · Mumbai', state: 'Maharashtra', city: 'Mumbai' },
-  { key: 'delhi|delhi', label: 'Delhi', state: 'Delhi', city: 'Delhi' },
-  { key: 'madhya pradesh|indore', label: 'Madhya Pradesh · Indore', state: 'Madhya Pradesh', city: 'Indore' },
-  { key: 'rajasthan|jaipur', label: 'Rajasthan · Jaipur', state: 'Rajasthan', city: 'Jaipur' },
-]
-
-const indianStatesAndTerritories = [
-  'Andhra Pradesh', 'Arunachal Pradesh', 'Assam', 'Bihar', 'Chhattisgarh', 'Goa', 'Gujarat', 'Haryana',
-  'Himachal Pradesh', 'Jharkhand', 'Karnataka', 'Kerala', 'Madhya Pradesh', 'Maharashtra', 'Manipur',
-  'Meghalaya', 'Mizoram', 'Nagaland', 'Odisha', 'Punjab', 'Rajasthan', 'Sikkim', 'Tamil Nadu',
-  'Telangana', 'Tripura', 'Uttar Pradesh', 'Uttarakhand', 'West Bengal', 'Andaman and Nicobar Islands',
-  'Chandigarh', 'Dadra and Nagar Haveli and Daman and Diu', 'Delhi', 'Jammu and Kashmir', 'Ladakh',
-  'Lakshadweep', 'Puducherry',
-]
-
-const cityStateNames: Record<string, string> = {
-  ahmedabad: 'Gujarat',
-  bengaluru: 'Karnataka',
-  delhi: 'Delhi',
-  hyderabad: 'Telangana',
-  indore: 'Madhya Pradesh',
-  jaipur: 'Rajasthan',
-  mumbai: 'Maharashtra',
-  pune: 'Maharashtra',
-}
-
-function normalizedPlace(value: string) {
-  return value.trim().toLocaleLowerCase().replace(/\s+/g, ' ')
-}
-
-function finderPlaceKey(state: string, city: string) {
-  return `${normalizedPlace(state)}|${normalizedPlace(city)}`
-}
-
-function isSpecificPlace(value: string) {
-  return Boolean(value) && !/^(india|pan india|multiple states|multiple cities|multiple exhibition venues)$/i.test(value.trim())
 }
 
 function isMultiCityTour(event: LiveEvent) {
@@ -140,62 +63,9 @@ function isMultiCityTour(event: LiveEvent) {
     || splitPlaces(event.city).length > 1
 }
 
-function getFinderPlaces(events: LiveEvent[]) {
-  const places = [...quickFinderPlaces]
-  const seen = new Set(places.map(({ key }) => key))
-  const addPlace = (state: string, city: string) => {
-    const key = finderPlaceKey(state, city)
-    if (seen.has(key)) return
-    seen.add(key)
-    places.push({
-      key,
-      label: state && city ? `${state} · ${city}` : state ? `State · ${state}` : `City · ${city}`,
-      state,
-      city,
-    })
-  }
-
-  indianStatesAndTerritories.forEach((state) => addPlace(state, ''))
-  for (const event of events) {
-    const states = splitPlaces(event.state).filter(isSpecificPlace)
-    const cities = splitPlaces(event.city).filter(isSpecificPlace)
-    if (states.length === 1) {
-      cities.forEach((city) => addPlace(states[0], city))
-    } else {
-      for (const city of cities) addPlace(cityStateNames[normalizedPlace(city)] ?? '', city)
-      if (!cities.length) states.forEach((state) => addPlace(state, ''))
-    }
-  }
-  return places
-}
-
-function matchesFinderPlace(event: LiveEvent, place: FinderPlace) {
-  const states = splitPlaces(event.state).map(normalizedPlace)
-  const cities = splitPlaces(event.city).map(normalizedPlace)
-  const stateMatches = !place.state || states.includes(normalizedPlace(place.state))
-  const cityMatches = !place.city || cities.includes(normalizedPlace(place.city))
-  return place.state && place.city
-    ? cityMatches && (stateMatches || isMultiCityTour(event))
-    : place.city ? cityMatches : stateMatches
-}
-
-function locationForFinderPlace(event: LiveEvent, place: FinderPlace) {
-  if (place.state && place.city) return `${place.state} · ${place.city}`
-  if (place.city) {
-    const state = cityStateNames[normalizedPlace(place.city)] || splitPlaces(event.state)[0] || 'India'
-    return `${state} · ${place.city}`
-  }
-  return eventLocation(event)
-}
-
 export function IndoreHero({ events, initialEventSlug }: { events: LiveEvent[]; initialEventSlug: string }) {
   const [selectedSlug, setSelectedSlug] = useState(initialEventSlug || events[0]?.slug || '')
-  const [selectedPlaceKey, setSelectedPlaceKey] = useState('')
-  const finderPlaces = useMemo(() => getFinderPlaces(events), [events])
   const selectedEvent = events.find((event) => event.slug === selectedSlug) ?? events[0] ?? null
-  const selectedPlace = finderPlaces.find((place) => place.key === selectedPlaceKey) ?? null
-  const matchingEvents = selectedPlace ? events.filter((event) => matchesFinderPlace(event, selectedPlace)) : []
-  const tourEvent = events.find(isMultiCityTour)
   const view = resolveIndoreView(selectedEvent)
   useEffect(() => {
     const nextSlug = initialEventSlug || events[0]?.slug || ''
@@ -219,16 +89,11 @@ export function IndoreHero({ events, initialEventSlug }: { events: LiveEvent[]; 
   const city = e ? eventCity(e) : ''
   const kicker = city ? `THE HAAT OF ART · ${city.toUpperCase()} EDITION` : 'THE HAAT OF ART · VISITOR PASSES'
   const heroImage = '/media/hero-exhibition.jpg'
-  const selectEdition = (event: LiveEvent, place?: FinderPlace) => {
+  const selectEdition = (event: LiveEvent) => {
     setSelectedSlug(event.slug)
     window.dispatchEvent(new CustomEvent(PICK_EVENT, {
-      detail: { slug: event.slug, location: place ? locationForFinderPlace(event, place) : eventLocation(event) },
+      detail: { slug: event.slug, location: eventLocation(event) },
     }))
-  }
-  const openPassForm = (event: LiveEvent, place: FinderPlace) => {
-    selectEdition(event, place)
-    const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'
-    document.getElementById('register')?.scrollIntoView({ behavior, block: 'start' })
   }
   return (
     <section className="in-hero" style={{ backgroundImage: `linear-gradient(90deg, rgba(20,16,13,.92) 0%, rgba(20,16,13,.72) 48%, rgba(20,16,13,.3) 100%), url(${heroImage})` }}>
@@ -237,7 +102,7 @@ export function IndoreHero({ events, initialEventSlug }: { events: LiveEvent[]; 
         <h1>{title}</h1>
         {e ? (
           <>
-            <p className="in-hero-text">Three days of curated contemporary paintings, folk traditions, live workshops, and direct artist interactions in {city}.</p>
+            <p className="in-hero-text">Discover curated contemporary paintings, folk traditions, live workshops, and direct artist interactions in {city}.</p>
             <Countdown startsAt={e.startsAt} />
             <div className="in-hero-actions">
               <a className="th-btn th-btn-lg" href="#register">Get Visitor Pass <ArrowRight size={14} /></a>
@@ -262,7 +127,6 @@ export function IndoreHero({ events, initialEventSlug }: { events: LiveEvent[]; 
           <nav className="in-hero-editions" aria-label="Select an upcoming exhibition edition">
             <div className="in-hero-editions-heading">
               <span>Upcoming editions</span>
-              <small>{events.length} {events.length === 1 ? 'edition' : 'editions'}</small>
             </div>
             <div className="in-hero-edition-list">
               {events.map((event, index) => {
@@ -285,61 +149,6 @@ export function IndoreHero({ events, initialEventSlug }: { events: LiveEvent[]; 
             </div>
           </nav>
         )}
-        <section className="in-hero-finder" aria-labelledby="in-hero-finder-title">
-          <div className="in-hero-quick-places" aria-label="Popular exhibition locations">
-            {quickFinderPlaces.map((place) => (
-              <button
-                type="button"
-                key={place.key}
-                className={selectedPlaceKey === place.key ? 'is-selected' : ''}
-                aria-pressed={selectedPlaceKey === place.key}
-                onClick={() => setSelectedPlaceKey(place.key)}
-              >
-                {place.label}
-              </button>
-            ))}
-          </div>
-          <div className="in-hero-finder-heading">
-            <p id="in-hero-finder-title">Find Your State or City</p>
-            <label>
-              <span className="in-sr-only">Choose a state or city</span>
-              <select value={selectedPlaceKey} onChange={(event) => setSelectedPlaceKey(event.target.value)} aria-label="State / City">
-                <option value="">State / City</option>
-                {finderPlaces.map((place) => <option value={place.key} key={place.key}>{place.label}</option>)}
-              </select>
-            </label>
-          </div>
-          {selectedPlace && (
-            <div className={`in-hero-availability${matchingEvents.length ? ' is-available' : ' is-unavailable'}`} aria-live="polite">
-              <div className="in-hero-availability-heading">
-                <strong>{selectedPlace.label}</strong>
-                <span>{matchingEvents.length ? 'Published dates available' : 'Upcoming Dates'}</span>
-              </div>
-              {matchingEvents.length ? (
-                <>
-                  {matchingEvents.slice(0, 3).map((event) => (
-                    <article className="in-hero-availability-event" key={event.slug}>
-                      <div>
-                        <strong>{event.title}</strong>
-                        <span><CalendarDays size={13} />{formatEventDates(event.startsAt, event.endsAt)}</span>
-                        <span><MapPin size={13} />{event.venue || 'Venue to be announced'}</span>
-                      </div>
-                      <button type="button" onClick={() => openPassForm(event, selectedPlace)}>
-                        Select Edition &amp; Get Pass <ArrowRight size={14} />
-                      </button>
-                    </article>
-                  ))}
-                  {matchingEvents.length > 3 && <small className="in-hero-desktop-more">{matchingEvents.length - 3} more matching editions are available in the switcher above.</small>}
-                </>
-              ) : (
-                <div className="in-hero-availability-empty">
-                  <p>No published dates currently cover {selectedPlace.label}.</p>
-                  {tourEvent && <small>Next listed: {cleanOptionText(eventCity(tourEvent))} · {formatEventDates(tourEvent.startsAt, tourEvent.endsAt)}. See its confirmed stops in Upcoming Editions.</small>}
-                </div>
-              )}
-            </div>
-          )}
-        </section>
       </div>
     </section>
   )
@@ -369,25 +178,48 @@ type DigitalPass = {
   paymentStatus: 'NOT_REQUIRED' | 'PENDING' | 'PAID'
   amount: number
   quantity: number
-  preferredVisitDay: string
 }
 
-type VisitorPassRegistration = {
+type AttendeeInput = {
   fullName: string
   phone: string
   email: string
+}
+
+type VisitorPassRegistration = {
+  attendees: AttendeeInput[]
   state: string
   city: string
   passPlan: 'FREE' | 'PAID'
-  preferredVisitDay: string
-  quantity: number
+}
+
+type PendingAttendee = AttendeeInput & {
+  code: string
+  pass?: DigitalPass & { message: string; emailSent: boolean }
+  error?: string
+}
+
+type PendingRegistration = Omit<VisitorPassRegistration, 'attendees'> & {
+  attendees: PendingAttendee[]
+}
+
+type IssuedPass = {
+  attendee: AttendeeInput
+  pass: DigitalPass & { message: string; emailSent: boolean }
+  qrImage?: string
+  cardImage?: string
 }
 
 type VerificationRequestResponse = {
   verificationRequired: boolean
-  email: string
+  attendees: { email: string }[]
   message: string
 }
+
+const blankAttendee = (): AttendeeInput => ({ fullName: '', phone: '', email: '' })
+const freePerksForDisplay = (perks: string[]) => perks.map((perk) =>
+  /^3-day exhibition access$/i.test(perk.trim()) ? 'One entry on any exhibition day' : perk,
+)
 
 function draftFromConfig(config: NonNullable<LiveEvent['passConfig']>): AdminDraft {
   return {
@@ -395,7 +227,7 @@ function draftFromConfig(config: NonNullable<LiveEvent['passConfig']>): AdminDra
     freeCapacity: config.freeCapacity == null ? '' : String(config.freeCapacity),
     paidPrice: String(config.paidPrice),
     paidCapacity: config.paidCapacity == null ? '' : String(config.paidCapacity),
-    freePerks: config.freePerks.join('\n'),
+    freePerks: freePerksForDisplay(config.freePerks).join('\n'),
     paidPerks: config.paidPerks.join('\n'),
   }
 }
@@ -430,7 +262,7 @@ function drawText(ctx: CanvasRenderingContext2D, text: string, x: number, y: num
   return y + lineHeight
 }
 
-async function makePassCard(pass: DigitalPass) {
+async function makePassCard(pass: DigitalPass, attendeeName: string) {
   const qrDataUrl = await QRCode.toDataURL(pass.qrData, { errorCorrectionLevel: 'M', margin: 1, width: 280 })
   const qr = new Image()
   qr.src = qrDataUrl
@@ -468,14 +300,14 @@ async function makePassCard(pass: DigitalPass) {
   ctx.fillText(pass.passTier === 'FREE' ? 'FREE ENTRY' : 'VIP RESERVATION · PAYMENT PENDING', 72, y + 62)
   ctx.fillStyle = '#72685E'
   ctx.font = '500 20px Arial'
-  ctx.fillText(`Visit day: ${displayDate(pass.preferredVisitDay)}`, 72, y + 106)
-  ctx.fillText(`Number of passes: ${pass.quantity}`, 72, y + 144)
+  drawText(ctx, `Pass holder: ${attendeeName}`, 72, y + 106, 680, 28)
+  ctx.fillText('One entry total on any exhibition day', 72, y + 144)
   ctx.fillText(`Exhibition dates: ${formatEventDates(pass.startsAt, pass.endsAt)}`, 72, y + 182)
   ctx.fillStyle = '#A63D25'
   ctx.font = '600 17px Arial'
   drawText(ctx, pass.paymentStatus === 'PENDING'
     ? 'Payment collection is not enabled yet. This reservation QR is not valid for entry until payment is confirmed.'
-    : 'Present this QR code at the exhibition entrance.', 72, y + 234, 690, 28)
+    : 'Present this QR code at the exhibition entrance. It can be checked in once.', 72, y + 234, 690, 28)
   ctx.fillStyle = '#FFFFFF'
   ctx.fillRect(850, 196, 286, 286)
   ctx.drawImage(qr, 856, 202, 274, 274)
@@ -535,24 +367,19 @@ export function VisitorSteps() {
 export function PassForm({ events, initialEventSlug = '', experience = 'standard' }: { events: LiveEvent[]; initialEventSlug?: string; experience?: 'standard' | 'detail' }) {
   const [selectedSlug, setSelectedSlug] = useState(initialEventSlug || events[0]?.slug || '')
   const selectedEvent = events.find((event) => event.slug === selectedSlug) ?? null
-  const [visitDay, setVisitDay] = useState(selectedEvent ? dayInputValue(selectedEvent.startsAt) : '')
   const [locationValue, setLocationValue] = useState(selectedEvent ? eventLocation(selectedEvent) : '')
+  const [attendees, setAttendees] = useState<AttendeeInput[]>([blankAttendee()])
   const isDetailExperience = experience === 'detail'
-  const visitDays = selectedEvent ? eventVisitDays(selectedEvent.startsAt, selectedEvent.endsAt) : []
   const baseConfig = selectedEvent?.passConfig ?? fallbackPassConfig
   const [passPlan, setPassPlan] = useState<'FREE' | 'PAID'>(baseConfig.passMode === 'PAID' ? 'PAID' : 'FREE')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const [pass, setPass] = useState<(DigitalPass & { message: string; emailSent: boolean }) | null>(null)
-  const [pendingRegistration, setPendingRegistration] = useState<VisitorPassRegistration | null>(null)
-  const [registrationDraft, setRegistrationDraft] = useState<VisitorPassRegistration | null>(null)
-  const [verificationEmail, setVerificationEmail] = useState('')
-  const [verificationCode, setVerificationCode] = useState('')
+  const [issuedPasses, setIssuedPasses] = useState<IssuedPass[]>([])
+  const [pendingRegistration, setPendingRegistration] = useState<PendingRegistration | null>(null)
+  const [verifyingEmail, setVerifyingEmail] = useState('')
   const [verificationMessage, setVerificationMessage] = useState('')
   const [resendAfter, setResendAfter] = useState(0)
   const [resendSeconds, setResendSeconds] = useState(0)
-  const [qrImage, setQrImage] = useState('')
-  const [cardImage, setCardImage] = useState('')
   const [adminAllowed, setAdminAllowed] = useState(false)
   const [adminPreviewRequested, setAdminPreviewRequested] = useState(false)
   const [adminDraft, setAdminDraft] = useState<AdminDraft>(draftFromConfig(baseConfig))
@@ -571,11 +398,8 @@ export function PassForm({ events, initialEventSlug = '', experience = 'standard
       if (selected) {
         setSelectedSlug(slug)
         setLocationValue(location || eventLocation(selected))
-        setVisitDay(dayInputValue(selected.startsAt))
-        setPass(null)
+        setIssuedPasses([])
         setPendingRegistration(null)
-        setVerificationEmail('')
-        setVerificationCode('')
         setVerificationMessage('')
         setError('')
       }
@@ -585,14 +409,12 @@ export function PassForm({ events, initialEventSlug = '', experience = 'standard
   }, [events])
 
   useEffect(() => {
-    const slug = initialEventSlug || events[0]?.slug || ''
-    setSelectedSlug(slug)
-    const initialEvent = events.find((event) => event.slug === slug)
-    if (initialEvent) {
-      setLocationValue(eventLocation(initialEvent))
-      setVisitDay(dayInputValue(initialEvent.startsAt))
-    }
-  }, [initialEventSlug, events])
+    if (events.some((event) => event.slug === selectedSlug)) return
+    const initialEvent = events.find((event) => event.slug === initialEventSlug) ?? events[0]
+    if (!initialEvent) return
+    setSelectedSlug(initialEvent.slug)
+    setLocationValue(eventLocation(initialEvent))
+  }, [initialEventSlug, events, selectedSlug])
 
   useEffect(() => {
     if (!selectedEvent || !adminPreviewRequested) return
@@ -623,20 +445,31 @@ export function PassForm({ events, initialEventSlug = '', experience = 'standard
   }, [selectedEvent?.slug, adminPreviewRequested])
 
   useEffect(() => {
-    if (!pass) return
+    const pending = issuedPasses.filter((item) => !item.qrImage || !item.cardImage)
+    if (!pending.length) return
     let active = true
-    void makePassCard(pass)
-      .then(({ qrDataUrl, cardDataUrl }) => {
-        if (active) {
-          setQrImage(qrDataUrl)
-          setCardImage(cardDataUrl)
-        }
+    void Promise.all(pending.map(async (item) => ({
+      passId: item.pass.passId,
+      ...(await makePassCard(item.pass, item.attendee.fullName)),
+    })))
+      .then((assets) => {
+        if (!active) return
+        setIssuedPasses((current) => current.map((item) => {
+          const asset = assets.find((candidate) => candidate.passId === item.pass.passId)
+          return asset ? { ...item, qrImage: asset.qrDataUrl, cardImage: asset.cardDataUrl } : item
+        }))
       })
       .catch((cause: unknown) => {
         if (active) setError(cause instanceof Error ? cause.message : 'Could not generate the digital pass card.')
       })
     return () => { active = false }
-  }, [pass])
+  }, [issuedPasses])
+
+  useEffect(() => {
+    if (pendingRegistration?.attendees.length && pendingRegistration.attendees.every((attendee) => attendee.pass)) {
+      setPendingRegistration(null)
+    }
+  }, [pendingRegistration])
 
   useEffect(() => {
     if (!resendAfter) {
@@ -650,6 +483,7 @@ export function PassForm({ events, initialEventSlug = '', experience = 'standard
   }, [resendAfter])
 
   const config = adminAllowed ? configFromDraft(adminDraft, baseConfig) : baseConfig
+  const freePerks = freePerksForDisplay(config.freePerks)
   const freeAvailable = config.freeRemaining !== 0
   const paidAvailable = config.paidRemaining !== 0
   const freeEnabled = config.passMode !== 'PAID' && freeAvailable
@@ -687,77 +521,138 @@ export function PassForm({ events, initialEventSlug = '', experience = 'standard
     }
   }
 
-  async function requestVerificationCode(registration: VisitorPassRegistration) {
+  async function requestVerificationCode(registration: VisitorPassRegistration, resend = false) {
     if (!selectedEvent) throw new Error('Choose an exhibition before requesting a visitor pass.')
-    const response = await fetch(`${apiBase}/api/passes/public/events/${encodeURIComponent(selectedEvent.slug)}/register`, {
+    const response = await fetch(`${apiBase}/api/passes/public/events/${encodeURIComponent(selectedEvent.slug)}/register-group`, {
       method: 'POST',
       headers: { accept: 'application/json', 'content-type': 'application/json' },
       body: JSON.stringify(registration),
     })
     const data = await response.json() as Partial<VerificationRequestResponse> & { error?: string }
     if (!response.ok) throw new Error(data.error || `Could not send your verification code (${response.status}).`)
-    if (data.verificationRequired !== true || !data.message) {
+    if (
+      data.verificationRequired !== true
+      || !data.message
+      || !Array.isArray(data.attendees)
+      || data.attendees.length !== registration.attendees.length
+      || data.attendees.some((attendee) => typeof attendee?.email !== 'string')
+    ) {
       throw new Error('The server did not confirm that an email verification code was sent.')
     }
-    setPendingRegistration(registration)
-    setRegistrationDraft(registration)
-    setVerificationEmail(data.email || registration.email)
-    setVerificationCode('')
+    if (resend) {
+      const requestedEmails = new Set(data.attendees.map(({ email }) => email))
+      setPendingRegistration((current) => current ? {
+        ...current,
+        attendees: current.attendees.map((attendee) => requestedEmails.has(attendee.email) && !attendee.pass
+          ? { ...attendee, code: '', error: undefined }
+          : attendee),
+      } : current)
+    } else {
+      setPendingRegistration({
+        ...registration,
+        attendees: registration.attendees.map((attendee) => ({ ...attendee, code: '' })),
+      })
+    }
     setVerificationMessage(data.message)
     setResendAfter(Date.now() + 60_000)
   }
 
+  function updateAttendee(index: number, field: keyof AttendeeInput, value: string) {
+    setAttendees((current) => current.map((attendee, attendeeIndex) =>
+      attendeeIndex === index ? { ...attendee, [field]: value } : attendee,
+    ))
+  }
+
+  function updateAttendeeCount(value: string) {
+    const count = Math.max(1, Math.min(10, Number(value) || 1))
+    setAttendees((current) => Array.from({ length: count }, (_, index) => current[index] ?? blankAttendee()))
+  }
+
+  async function verifyAttendee(email: string) {
+    if (!selectedEvent || !pendingRegistration || busy) return
+    const attendee = pendingRegistration.attendees.find((item) => item.email === email)
+    if (!attendee || attendee.pass) return
+    if (!/^\d{6}$/.test(attendee.code)) {
+      setPendingRegistration((current) => current ? {
+        ...current,
+        attendees: current.attendees.map((item) => item.email === email
+          ? { ...item, error: 'Enter the 6-digit code sent to this attendee.' }
+          : item),
+      } : current)
+      return
+    }
+    setBusy(true)
+    setVerifyingEmail(email)
+    setError('')
+    try {
+      const response = await fetch(`${apiBase}/api/passes/public/events/${encodeURIComponent(selectedEvent.slug)}/verify`, {
+        method: 'POST',
+        headers: { accept: 'application/json', 'content-type': 'application/json' },
+        body: JSON.stringify({ email, code: attendee.code.trim() }),
+      })
+      const data = await response.json() as {
+        error?: string
+        message?: string
+        emailSent?: boolean
+        pass?: DigitalPass
+      }
+      if (!response.ok) throw new Error(data.error || `Could not verify this attendee's email (${response.status}).`)
+      if (!data.pass?.passId || !data.pass.passCode || !data.pass.qrData || !data.message) {
+        throw new Error('The server response did not contain a complete verified visitor pass.')
+      }
+      window.dispatchEvent(new CustomEvent('haat:visitor-pass-issued', { detail: { slug: selectedEvent.slug } }))
+      const pass = { ...data.pass, message: data.message, emailSent: data.emailSent === true }
+      setPendingRegistration((current) => current ? {
+        ...current,
+        attendees: current.attendees.map((item) => item.email === email
+          ? { ...item, pass, error: undefined }
+          : item),
+      } : current)
+      setIssuedPasses((current) => [
+        ...current.filter((item) => item.attendee.email !== email),
+        { attendee: { fullName: attendee.fullName, email, phone: attendee.phone }, pass },
+      ])
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : 'Could not verify this attendee.'
+      setPendingRegistration((current) => current ? {
+        ...current,
+        attendees: current.attendees.map((item) => item.email === email ? { ...item, error: message } : item),
+      } : current)
+    } finally {
+      setBusy(false)
+      setVerifyingEmail('')
+    }
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    const formElement = event.currentTarget
     if (!selectedEvent) return
     if (adminDirty) {
       setError('Save the pass settings before testing a registration.')
       return
     }
+    const normalizedAttendees = attendees.map((attendee) => ({
+      fullName: attendee.fullName.trim(),
+      phone: attendee.phone.trim(),
+      email: attendee.email.trim().toLowerCase(),
+    }))
+    if (new Set(normalizedAttendees.map(({ email }) => email)).size !== normalizedAttendees.length) {
+      setError('Each attendee must use a different email address.')
+      return
+    }
+    if (new Set(normalizedAttendees.map(({ phone }) => phone.replace(/\D/g, ''))).size !== normalizedAttendees.length) {
+      setError('Each attendee must use a different mobile number.')
+      return
+    }
     setBusy(true)
     setError('')
     try {
-      if (pendingRegistration) {
-        const response = await fetch(`${apiBase}/api/passes/public/events/${encodeURIComponent(selectedEvent.slug)}/verify`, {
-          method: 'POST',
-          headers: { accept: 'application/json', 'content-type': 'application/json' },
-          body: JSON.stringify({ email: verificationEmail, code: verificationCode.trim() }),
-        })
-        const data = await response.json() as {
-          error?: string
-          message?: string
-          emailSent?: boolean
-          pass?: DigitalPass
-        }
-        if (!response.ok) throw new Error(data.error || `Could not verify your email (${response.status}).`)
-        if (!data.pass?.passId || !data.pass.passCode || !data.pass.qrData || !data.message) {
-          throw new Error('The server response did not contain a complete verified visitor pass.')
-        }
-        setPass({ ...data.pass, message: data.message, emailSent: data.emailSent === true })
-        setPendingRegistration(null)
-        setVerificationEmail('')
-        setVerificationCode('')
-        setVerificationMessage('')
-        formElement.reset()
-      } else {
-        setPass(null)
-        const form = new FormData(formElement)
-        const placeParts = String(form.get('location') ?? '').split(/[·,]/).map((part) => part.trim()).filter(Boolean)
-        const state = placeParts.length > 1 ? placeParts[0] : splitPlaces(selectedEvent.state)[0] || 'Madhya Pradesh'
-        const city = placeParts.length > 1 ? placeParts.slice(1).join(' · ') : placeParts[0] || eventCity(selectedEvent)
-        const registration: VisitorPassRegistration = {
-          fullName: String(form.get('fullName') ?? '').trim(),
-          phone: String(form.get('phone') ?? '').trim(),
-          email: String(form.get('email') ?? '').trim().toLowerCase(),
-          state,
-          city,
-          passPlan,
-          preferredVisitDay: String(form.get('visitDay') ?? ''),
-          quantity: Number(form.get('quantity') ?? 1),
-        }
-        await requestVerificationCode(registration)
-      }
+      const placeParts = locationValue.split(/[·,]/).map((part) => part.trim()).filter(Boolean)
+      const state = placeParts.length > 1 ? placeParts[0] : splitPlaces(selectedEvent.state)[0] || 'Madhya Pradesh'
+      const city = placeParts.length > 1 ? placeParts.slice(1).join(' · ') : placeParts[0] || eventCity(selectedEvent)
+      const registration: VisitorPassRegistration = { attendees: normalizedAttendees, state, city, passPlan }
+      setIssuedPasses([])
+      await requestVerificationCode(registration)
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not complete visitor pass registration.')
     } finally {
@@ -770,7 +665,12 @@ export function PassForm({ events, initialEventSlug = '', experience = 'standard
     setBusy(true)
     setError('')
     try {
-      await requestVerificationCode(pendingRegistration)
+      const attendeesToResend = pendingRegistration.attendees.filter(({ pass }) => !pass)
+      if (!attendeesToResend.length) return
+      await requestVerificationCode({
+        ...pendingRegistration,
+        attendees: attendeesToResend.map(({ fullName, phone, email }) => ({ fullName, phone, email })),
+      }, true)
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not resend your verification code.')
     } finally {
@@ -803,72 +703,107 @@ export function PassForm({ events, initialEventSlug = '', experience = 'standard
           </form>
         </details>
       )}
-      {pass ? (
+      {issuedPasses.length > 0 && !pendingRegistration ? (
         <div className="in-pass-confirmation" role="status">
           <CheckCircle2 size={30} />
-          <h3>{pass.passTier === 'FREE' ? 'Your free visitor pass is ready' : 'Your VIP reservation QR is ready'}</h3>
-          <p>{pass.eventTitle}</p>
-          <div className="in-digital-pass">
-            <div className="in-pass-qr">{qrImage ? <img src={qrImage} alt={`QR visitor pass ${pass.passCode}`} /> : <span>Preparing your QR code…</span>}</div>
-            <div className="in-digital-pass-copy">
-              <span className={`in-pass-tier ${pass.passTier === 'FREE' ? 'is-free' : 'is-paid'}`}>{pass.passTier === 'FREE' ? 'FREE ENTRY' : 'VIP · PAYMENT PENDING'}</span>
-              <strong>{pass.passCode}</strong>
-              <span>{formatEventDates(pass.startsAt, pass.endsAt)} · {displayDate(pass.preferredVisitDay)}</span>
-              <span>{[pass.venue, pass.city].filter(Boolean).join(' · ')}</span>
-              <span>{pass.quantity} {pass.quantity === 1 ? 'pass' : 'passes'}</span>
+          <h3>{issuedPasses.length === 1 ? 'Your visitor pass is ready' : 'Your visitor passes are ready'}</h3>
+          <p>{issuedPasses[0].pass.eventTitle}</p>
+          <p>Each ticket is valid for one entry total on any day within the exhibition dates.</p>
+          {issuedPasses.map(({ attendee, pass: ticket, qrImage: ticketQr, cardImage: ticketCard }) => (
+            <div className="in-issued-pass" key={ticket.passId}>
+              <div className="in-digital-pass">
+                <div className="in-pass-qr">{ticketQr ? <img src={ticketQr} alt={`QR visitor pass ${ticket.passCode} for ${attendee.fullName}`} /> : <span>Preparing your QR code…</span>}</div>
+                <div className="in-digital-pass-copy">
+                  <span className={`in-pass-tier ${ticket.passTier === 'FREE' ? 'is-free' : 'is-paid'}`}>{ticket.passTier === 'FREE' ? 'FREE ENTRY' : 'VIP · PAYMENT PENDING'}</span>
+                  <strong>{ticket.passCode}</strong>
+                  <span>Pass holder: {attendee.fullName}</span>
+                  <span>{attendee.email}</span>
+                  <span>{formatEventDates(ticket.startsAt, ticket.endsAt)} · one entry total</span>
+                  <span>{[ticket.venue, ticket.city].filter(Boolean).join(' · ')}</span>
+                </div>
+              </div>
+              {ticket.paymentStatus === 'PENDING' && <p className="in-payment-note">Payment is not integrated yet. This QR is a reservation only and will not admit you until payment is confirmed.</p>}
+              <p>{ticket.message}</p>
+              <div className="in-pass-actions">
+                {ticketCard && <a className="in-submit" href={ticketCard} download={`haat-of-art-${ticket.passCode}.png`}><QrCode size={15} /> Download {attendee.fullName}'s pass</a>}
+                <Link href={`/visitor/pass/${encodeURIComponent(ticket.qrData)}`}>View pass details</Link>
+              </div>
+              {!ticket.emailSent && <small>The pass was created on screen, but the confirmation email could not be sent to {attendee.email}.</small>}
             </div>
-          </div>
-          {pass.paymentStatus === 'PENDING' && <p className="in-payment-note">Payment is not integrated yet. Your QR is a reservation only and will not admit you until payment is confirmed.</p>}
+          ))}
           {error && <p className="in-msg" role="alert">{error}</p>}
-          <p>{pass.message}</p>
-          <div className="in-pass-actions">
-            {cardImage && <a className="in-submit" href={cardImage} download={`haat-of-art-${pass.passCode}.png`}><QrCode size={15} /> Download Digital Pass</a>}
-            <Link href={`/visitor/pass/${encodeURIComponent(pass.qrData)}`}>View pass details</Link>
-            <button className="in-pass-back" type="button" onClick={() => { setPass(null); setQrImage(''); setCardImage('') }}>Register another visitor</button>
-          </div>
-          {!pass.emailSent && <small>The pass was created on screen, but the confirmation email could not be sent.</small>}
+          <button className="in-pass-back" type="button" onClick={() => {
+            setIssuedPasses([])
+            setAttendees([blankAttendee()])
+            setVerificationMessage('')
+            setError('')
+          }}>Register another visitor</button>
         </div>
       ) : (
         <>
           <p>{f.subtitle}</p>
           {selectedEvent ? (
-            <form onSubmit={submit}>
+            <form onSubmit={pendingRegistration ? (event) => event.preventDefault() : submit}>
               {pendingRegistration ? (
                 <div className="in-otp-stage" aria-live="polite">
                   <div className={styles.eventSummary}>
                     <span className={styles.eventSummaryLabel}>Email verification required</span>
                     <strong className={styles.eventSummaryTitle}>{selectedEvent.title}</strong>
                   </div>
-                  <p>A 6-digit code was sent to <strong>{verificationEmail}</strong>. Verify it to issue your QR visitor pass.</p>
+                  <p>Each attendee must verify their own email. Their individual QR pass is emailed after verification.</p>
                   {verificationMessage && <p className="in-msg" role="status">{verificationMessage}</p>}
-                  <label>Email verification code *
-                    <input
-                      required
-                      autoComplete="one-time-code"
-                      inputMode="numeric"
-                      maxLength={6}
-                      pattern="[0-9]{6}"
-                      value={verificationCode}
-                      onChange={(inputEvent) => setVerificationCode(inputEvent.target.value.replace(/\D/g, '').slice(0, 6))}
-                      placeholder="Enter 6-digit code"
-                    />
-                  </label>
+                  {pendingRegistration.attendees.map((attendee, index) => (
+                    <fieldset className={styles.attendeeCard} key={attendee.email}>
+                      <legend>Ticket {index + 1} · {attendee.fullName}</legend>
+                      <p className={styles.attendeeEmail}>{attendee.email}</p>
+                      {attendee.pass ? (
+                        <p className={styles.attendeeVerified} role="status">
+                          Verified · pass {attendee.pass.passCode} {attendee.pass.emailSent ? 'emailed' : 'created on screen; email delivery failed'}
+                        </p>
+                      ) : (
+                        <>
+                          <label>Email verification code *
+                            <input
+                              required
+                              autoComplete="one-time-code"
+                              inputMode="numeric"
+                              maxLength={6}
+                              pattern="[0-9]{6}"
+                              value={attendee.code}
+                              onChange={(inputEvent) => setPendingRegistration((current) => current ? {
+                                ...current,
+                                attendees: current.attendees.map((item) => item.email === attendee.email
+                                  ? { ...item, code: inputEvent.target.value.replace(/\D/g, '').slice(0, 6), error: undefined }
+                                  : item),
+                              } : current)}
+                              placeholder="Enter this attendee's 6-digit code"
+                            />
+                          </label>
+                          {attendee.error && <p className="in-msg" role="alert">{attendee.error}</p>}
+                          <button
+                            className="in-submit"
+                            type="button"
+                            disabled={busy || attendee.code.length !== 6}
+                            onClick={() => void verifyAttendee(attendee.email)}
+                          >
+                            {verifyingEmail === attendee.email ? 'Verifying email…' : 'Verify & Get This Pass'} <ArrowRight size={15} />
+                          </button>
+                        </>
+                      )}
+                    </fieldset>
+                  ))}
                   {error && <p className="in-msg" role="alert">{error}</p>}
-                  <button className="in-submit" type="submit" disabled={busy || verificationCode.length !== 6}>
-                    {busy ? 'Verifying your email…' : 'Verify Email & Get Pass'} <ArrowRight size={15} />
-                  </button>
                   <button className="in-pass-back" type="button" disabled={busy || resendSeconds > 0} onClick={() => void resendVerificationCode()}>
                     {resendSeconds > 0 ? `Resend code in ${resendSeconds}s` : 'Resend verification code'}
                   </button>
-                  <button className="in-pass-back" type="button" disabled={busy} onClick={() => {
+                  {issuedPasses.length > 0 && <p className="in-msg" role="status">{issuedPasses.length} pass{issuedPasses.length === 1 ? '' : 'es'} issued. Complete the remaining attendee verifications.</p>}
+                  {issuedPasses.length === 0 && <button className="in-pass-back" type="button" disabled={busy} onClick={() => {
                     setPendingRegistration(null)
-                    setVerificationEmail('')
-                    setVerificationCode('')
                     setVerificationMessage('')
                     setError('')
                   }}>
                     Change registration details
-                  </button>
+                  </button>}
                 </div>
               ) : (
                 <>
@@ -895,7 +830,7 @@ export function PassForm({ events, initialEventSlug = '', experience = 'standard
                           <span className={styles.tierPrice}>₹0</span>
                         </span>
                         <ul className={styles.tierPerks}>
-                          {config.freePerks.map((perk) => <li key={perk}>{perk}</li>)}
+                          {freePerks.map((perk) => <li key={perk}>{perk}</li>)}
                           {!freeEnabled && <li>Currently unavailable</li>}
                         </ul>
                       </button>
@@ -930,14 +865,11 @@ export function PassForm({ events, initialEventSlug = '', experience = 'standard
                         if (selected) {
                           const location = eventLocation(selected)
                           setLocationValue(location)
-                          setVisitDay(dayInputValue(selected.startsAt))
                           window.dispatchEvent(new CustomEvent(PICK_EVENT, { detail: { slug: selected.slug, location } }))
                         }
                         setError('')
-                        setPass(null)
+                        setIssuedPasses([])
                         setPendingRegistration(null)
-                        setVerificationEmail('')
-                        setVerificationCode('')
                         setVerificationMessage('')
                       }}>
                         {events.map((item) => <option key={item.slug} value={item.slug}>{cleanOptionText(`${eventCity(item)} · ${formatEventDates(item.startsAt, item.endsAt)}`)}</option>)}
@@ -951,43 +883,30 @@ export function PassForm({ events, initialEventSlug = '', experience = 'standard
                     </label>
                   </>
                 )}
-                <label>Full Name *<input required name="fullName" minLength={2} maxLength={160} placeholder="Enter your full name" autoComplete="name" defaultValue={registrationDraft?.fullName ?? ''} /></label>
-                <label>Mobile / WhatsApp Number *<input required type="tel" name="phone" placeholder="+91 98765 43210" autoComplete="tel" pattern="[0-9+() -]{10,18}" defaultValue={registrationDraft?.phone ?? ''} /></label>
-                <label>Email Address *<input required type="email" name="email" maxLength={255} placeholder="Enter your email" autoComplete="email" defaultValue={registrationDraft?.email ?? ''} /></label>
                 <label>State / City *<input required name="location" maxLength={120} value={locationValue} onChange={(event) => setLocationValue(event.target.value)} placeholder="Madhya Pradesh · Indore" autoComplete="address-level2" /></label>
-                {isDetailExperience ? (
-                  <fieldset className={styles.dayFieldset}>
-                    <legend>Choose Visit Day *</legend>
-                    {visitDays.length > 0 ? (
-                      <>
-                        <div className={styles.dayGrid} role="group" aria-label="Choose a visit day">
-                          {visitDays.map((day) => (
-                            <button
-                              key={day}
-                              type="button"
-                              aria-pressed={visitDay === day}
-                              className={`${styles.dayCard}${visitDay === day ? ` ${styles.dayCardSelected}` : ''}`}
-                              onClick={() => setVisitDay(day)}
-                            >
-                              {visitDayLabel(day)}
-                            </button>
-                          ))}
-                        </div>
-                        <input type="hidden" name="visitDay" value={visitDay} />
-                      </>
-                    ) : (
-                      <input required name="visitDay" type="date" min={dayInputValue(selectedEvent.startsAt)} max={dayInputValue(selectedEvent.endsAt)} value={visitDay} onChange={(event) => setVisitDay(event.target.value)} />
-                    )}
-                  </fieldset>
-                ) : (
-                  <label>Visit Day *<input key={selectedEvent.slug} required name="visitDay" type="date" min={dayInputValue(selectedEvent.startsAt)} max={dayInputValue(selectedEvent.endsAt)} value={visitDay} onChange={(event) => setVisitDay(event.target.value)} /></label>
-                )}
-                <label>Number of Passes *<input required name="quantity" type="number" min="1" max="10" defaultValue={registrationDraft?.quantity ?? 1} /></label>
+                <label>Number of Passes *<input required name="quantity" type="number" min="1" max="10" value={attendees.length} onChange={(event) => updateAttendeeCount(event.target.value)} /></label>
               </div>
+              <p className={styles.attendeeHint}>Enter separate contact details for every ticket. Each attendee must use a unique email and mobile number.</p>
+              {attendees.map((attendee, index) => (
+                <fieldset className={styles.attendeeCard} key={index}>
+                  <legend>Ticket {index + 1} · Attendee details</legend>
+                  <div className={styles.attendeeGrid}>
+                    <label>Full Name *
+                      <input required name={`attendees.${index}.fullName`} minLength={2} maxLength={160} placeholder="Enter full name" autoComplete={index === 0 ? 'name' : 'off'} value={attendee.fullName} onChange={(event) => updateAttendee(index, 'fullName', event.target.value)} />
+                    </label>
+                    <label>Mobile / WhatsApp Number *
+                      <input required type="tel" name={`attendees.${index}.phone`} placeholder="+91 98765 43210" autoComplete={index === 0 ? 'tel' : 'off'} pattern="[0-9+() -]{10,18}" value={attendee.phone} onChange={(event) => updateAttendee(index, 'phone', event.target.value)} />
+                    </label>
+                    <label>Email Address *
+                      <input required type="email" name={`attendees.${index}.email`} maxLength={255} placeholder="Enter a unique email" autoComplete={index === 0 ? 'email' : 'off'} value={attendee.email} onChange={(event) => updateAttendee(index, 'email', event.target.value)} />
+                    </label>
+                  </div>
+                </fieldset>
+              ))}
               {!isDetailExperience && (
                 <div className="in-tier-detail" aria-live="polite">
                   <strong>{passPlan === 'FREE' ? 'Free General Entry · ₹0' : `VIP Collector & Preview Pass · ₹${config.paidPrice}`}</strong>
-                  <ul>{(passPlan === 'FREE' ? config.freePerks : config.paidPerks).map((perk) => <li key={perk}>{perk}</li>)}</ul>
+                  <ul>{(passPlan === 'FREE' ? freePerks : config.paidPerks).map((perk) => <li key={perk}>{perk}</li>)}</ul>
                   {passPlan === 'PAID' && <p>Payment collection is not enabled yet. This creates a clearly marked pending-payment reservation, not an active paid entry pass.</p>}
                 </div>
               )}
@@ -998,8 +917,8 @@ export function PassForm({ events, initialEventSlug = '', experience = 'standard
               </button>
               {adminDirty && <small>Save the admin preview settings before creating a pass.</small>}
               {!freeEnabled && !paidEnabled && <small>This exhibition has reached its current pass capacity.</small>}
-              <small>Your pass is generated only after verifying the email OTP.</small>
-              {isDetailExperience && <div className={styles.trust}><TicketCheck size={15} aria-hidden="true" /><span>Verify your email first · QR pass shown on screen after confirmation · No additional booking fee.</span></div>}
+              <small>Each attendee receives a separate QR pass after verifying their own email.</small>
+              {isDetailExperience && <div className={styles.trust}><TicketCheck size={15} aria-hidden="true" /><span>Each attendee verifies their own email · Individual QR tickets shown on screen and sent by email.</span></div>}
                 </>
               )}
             </form>

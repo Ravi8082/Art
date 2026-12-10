@@ -6,7 +6,7 @@ import { apiBaseUrl } from '@/lib/api'
 import { getPublicArtist } from '@/lib/booking-server'
 import { PublicShell } from '@/components/public-shell'
 
-export const revalidate = 30
+export const revalidate = 5
 
 export async function generateMetadata({ params }: { params: Promise<{ userId: string }> }): Promise<Metadata> {
   const { userId } = await params

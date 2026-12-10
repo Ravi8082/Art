@@ -298,8 +298,7 @@
   font: 500 13px/1.45 var(--font-playfair), Georgia, serif;
 }
 
-.tierFieldset,
-.dayFieldset {
+.tierFieldset {
   grid-column: 1 / -1;
   display: grid;
   min-width: 0;
@@ -309,11 +308,65 @@
   padding: 0;
 }
 
-.tierFieldset legend,
-.dayFieldset legend {
+.tierFieldset legend {
   margin-bottom: 1px;
   color: #352a23;
   font: 600 11px/1.45 var(--font-poppins), sans-serif;
+}
+
+.attendeeHint {
+  margin: 0;
+  color: #74695f;
+  font: 400 10px/1.55 var(--font-poppins), sans-serif;
+}
+
+.attendeeCard {
+  display: grid;
+  min-width: 0;
+  gap: 10px;
+  margin: 0;
+  border: 1px solid #e6ddd2;
+  border-radius: 12px;
+  padding: 13px;
+  background: #fffdf9;
+}
+
+.attendeeCard legend {
+  max-width: 100%;
+  padding-inline: 5px;
+  color: #352a23;
+  font: 600 11px/1.45 var(--font-poppins), sans-serif;
+}
+
+.attendeeGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 12px;
+}
+
+.attendeeGrid label {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+  color: #352a23;
+  font: 600 10px/1.4 var(--font-poppins), sans-serif;
+}
+
+.attendeeGrid label:last-child {
+  grid-column: 1 / -1;
+}
+
+.attendeeEmail,
+.attendeeVerified {
+  margin: 0;
+  color: #74695f;
+  font: 400 10px/1.5 var(--font-poppins), sans-serif;
+  overflow-wrap: anywhere;
+}
+
+.attendeeVerified {
+  color: #315b50;
+  font-weight: 600;
 }
 
 .tierGrid {
@@ -415,37 +468,6 @@
   grid-column: 1 / -1;
 }
 
-.dayGrid {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.dayCard {
-  display: inline-flex;
-  min-height: 42px;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid #ded5c8;
-  border-radius: 999px;
-  padding: 9px 13px;
-  background: #fff;
-  color: #4c4038;
-  font: 600 10px/1.3 var(--font-poppins), sans-serif;
-  cursor: pointer;
-  transition: border-color .18s ease, background-color .18s ease, color .18s ease;
-}
-
-.dayCard:hover {
-  border-color: #c04a2b;
-}
-
-.dayCardSelected {
-  border-color: #b84a27;
-  background: #b84a27;
-  color: #fffaf3;
-}
-
 .trust {
   display: flex;
   align-items: flex-start;
@@ -456,6 +478,16 @@
   background: #faf7f2;
   color: #66594f;
   font: 500 9px/1.6 var(--font-poppins), sans-serif;
+}
+
+@media (max-width: 640px) {
+  .attendeeGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .attendeeGrid label:last-child {
+    grid-column: auto;
+  }
 }
 
 .trust svg {

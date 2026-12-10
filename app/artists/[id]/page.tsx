@@ -7,7 +7,7 @@ import { getArtistDirectory, getArtistDirectoryProfile } from '@/lib/booking-ser
 import { PublicShell } from '@/components/public-shell'
 import { ArtistMonograph } from '@/components/artist/artist-monograph'
 
-export const revalidate = 30
+export const revalidate = 5
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const { id } = await params

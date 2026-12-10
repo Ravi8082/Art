@@ -5,7 +5,7 @@ import { BookStallCTA } from '@/components/highlights/book-stall-cta'
 import { apiBaseUrl, getEvents, getShell } from '@/lib/api'
 import { isPlaceholderContent } from '@/lib/content-quality'
 
-export const revalidate = 30
+export const revalidate = 5
 export const metadata = { title: 'Art Fest Highlights – Photos & Moments | The Haat of Art', description: 'Relive the best moments from The Haat of Art art fests and exhibitions: artists, visitors, live art and workshops.', alternates: { canonical: '/highlights' } }
 
 export default async function HighlightsPage() {

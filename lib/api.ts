@@ -1,6 +1,7 @@
 import type { SiteContent } from './site-content'
 import { mergeSiteSettings, type SiteSettings } from './site-settings'
 import { defaultHomepageContent, type HomepageContent } from './homepage-content'
+import type { LiveEvent } from './indore-live'
 
 export const apiBaseUrl = (process.env.BACKEND_API_URL ?? process.env.NEXT_PUBLIC_BACKEND_API_URL ?? 'http://localhost:4000').replace(/\/$/, '')
 
@@ -139,18 +140,25 @@ export type EventFlowContent = {
   ctaTitle: string
 }
 
-const publicDataRevalidateSeconds = 30
+const publicDataRevalidateSeconds = 5
 
-async function getJson<T>(path: string, cache: 'revalidate' | 'no-store' = 'revalidate'): Promise<T | null> {
+async function getJson<T>(path: string): Promise<T | null> {
   try {
-    const response = await fetch(`${apiBaseUrl}${path}`, cache === 'no-store'
-      ? { cache: 'no-store' }
-      : { next: { revalidate: publicDataRevalidateSeconds } })
+    const response = await fetch(`${apiBaseUrl}${path}`, { next: { revalidate: publicDataRevalidateSeconds } })
     if (!response.ok) return null
     return await response.json() as T
   } catch {
     return null
   }
+}
+
+export async function getVisitorPromotionEvents(): Promise<LiveEvent[]> {
+  const data = await getJson<{ events?: LiveEvent[] }>('/api/exhibitions/nearest')
+  if (!data || !Array.isArray(data.events)) {
+    console.error('Nearest exhibition promotion data could not be loaded')
+    return []
+  }
+  return [...data.events].sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt))
 }
 
 export async function getContent(): Promise<SiteContent> {

@@ -235,7 +235,7 @@ export function HaatPublicSite({
         showImpact={visibility.impact}
       /></ScrollReveal>}
       {visibility.invitedGuests && <InvitedGuestsMarquee page="home" guests={invitedGuests} />}
-      {visibility.valueProposition && <ScrollReveal><MutualValueSection /></ScrollReveal>}
+      {visibility.valueProposition && <ScrollReveal><MutualValueSection variant="home" /></ScrollReveal>}
       {visibility.eventHighlights && <ScrollReveal><EventHighlights items={eventHighlights} /></ScrollReveal>}
       {visibility.gallery && <ScrollReveal><GalleryStrip items={galleryItems} /></ScrollReveal>}
       {visibility.communityTestimonials && <ScrollReveal><GuestFeedbackSection

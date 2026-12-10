@@ -5,11 +5,11 @@ import { UpcomingExhibitions } from '@/components/indore/upcoming-exhibitions'
 import { apiBaseUrl, getShell } from '@/lib/api'
 import { resolveIndoreView, type LiveEvent } from '@/lib/indore-live'
 
-export const revalidate = 30
+export const revalidate = 5
 export const metadata = { title: 'Visitor Passes & Upcoming Exhibitions | The Haat of Art', description: 'Find the nearest Haat of Art exhibition, choose a visitor pass, and get your digital QR reservation.', alternates: { canonical: '/indore' } }
 
 async function upcomingExhibitions(): Promise<{ events: LiveEvent[]; error: string | null }> {
-  const response = await fetch(`${apiBaseUrl}/api/exhibitions/nearest`, { next: { revalidate: 30 } }).catch(() => null)
+  const response = await fetch(`${apiBaseUrl}/api/exhibitions/nearest`, { next: { revalidate: 5 } }).catch(() => null)
   if (!response) {
     console.error('Visitor exhibition listings could not reach the API')
     return { events: [], error: 'Visitor exhibition listings are temporarily unavailable. Please try again shortly.' }

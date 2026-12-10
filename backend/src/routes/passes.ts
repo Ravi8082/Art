@@ -5,10 +5,12 @@ import { z } from 'zod'
 import { pool, withTransaction } from '../db/pool.js'
 import { requireAuth, requirePermission, requireRole, type AuthRequest } from '../middleware/auth.js'
 import { hashOtp, otpCode, otpExpiry, queueEmail } from '../services/mailer.js'
+import { buildVisitorPassEmail } from '../services/visitor-pass-email.js'
 import { cachePublic } from '../middleware/cache.js'
 import { hashPassToken, newReferenceCode, passIdFromToken, referenceFromScannedValue, referenceQrValue, tokenFromScannedValue } from '../services/pass-token.js'
 import { publicPassView } from '../services/public-pass.js'
 import { enqueueNotificationsForEmails } from '../services/notifications.js'
+import { visitorRegistrationGroupSchema } from '../services/visitor-registration-schema.js'
 
 export const passesRouter = Router()
 
@@ -28,7 +30,8 @@ const checkInLimit = rateLimit({
   validate: { keyGeneratorIpFallback: false },
 })
 const publicRegistrationLimit = rateLimit({ windowMs: 60 * 60 * 1000, limit: 8, standardHeaders: true, legacyHeaders: false })
-const publicVerificationLimit = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: true, legacyHeaders: false })
+const publicGroupRegistrationLimit = rateLimit({ windowMs: 60 * 60 * 1000, limit: 4, standardHeaders: true, legacyHeaders: false })
+const publicVerificationLimit = rateLimit({ windowMs: 15 * 60 * 1000, limit: 30, standardHeaders: true, legacyHeaders: false })
 const indoreEventSlug = 'the-haat-of-art-indore-2026'
 const adminRoles = ['ADMIN', 'SUPER_ADMIN']
 const isAdmin = (req: AuthRequest) => Boolean(req.user?.roles.some((role) => adminRoles.includes(role)))
@@ -101,9 +104,12 @@ const publicRegister = async (req: Request, res: Response, next: NextFunction) =
       preferredVisitDay: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
       quantity: z.number().int().min(1).max(10).default(1),
     }).parse(req.body)
+    if (input.quantity !== 1) {
+      return res.status(400).json({ error: 'Register each attendee separately so every pass has its own verified email.' })
+    }
     const email = input.email.trim().toLowerCase()
     const eventSlug = typeof req.params.slug === 'string' ? req.params.slug : indoreEventSlug
-    const [[event]] = await pool.query<any[]>(`SELECT e.id,e.title,DATE_FORMAT(e.starts_at,'%Y-%m-%d') startsDate
+    const [[event]] = await pool.query<any[]>(`SELECT e.id,e.title
       FROM events e WHERE e.slug=? AND ${openEventWhere} LIMIT 1`, [eventSlug])
     if (!event) return res.status(409).json({ error: 'Visitor pass registration is not open for this exhibition right now.' })
 
@@ -113,11 +119,13 @@ const publicRegister = async (req: Request, res: Response, next: NextFunction) =
       return res.status(409).json({ error: 'This pass plan is not currently offered for the selected exhibition.' })
     }
 
-    const preferredVisitDay = input.preferredVisitDay ?? event.startsDate
-    const [[dateCheck]] = await pool.query<any[]>(`SELECT (? BETWEEN DATE(starts_at) AND DATE(ends_at)) validDay
-      FROM events WHERE id=?`, [preferredVisitDay, event.id])
-    if (!Number(dateCheck?.validDay)) {
-      return res.status(400).json({ error: 'Choose a visit day within the exhibition dates.' })
+    const preferredVisitDay = input.preferredVisitDay ?? null
+    if (preferredVisitDay) {
+      const [[dateCheck]] = await pool.query<any[]>(`SELECT (? BETWEEN DATE(starts_at) AND DATE(ends_at)) validDay
+        FROM events WHERE id=?`, [preferredVisitDay, event.id])
+      if (!Number(dateCheck?.validDay)) {
+        return res.status(400).json({ error: 'Choose a visit day within the exhibition dates.' })
+      }
     }
 
     const [[recent]] = await pool.query<any[]>(`SELECT id FROM visitor_registration_challenges
@@ -159,6 +167,93 @@ const publicRegister = async (req: Request, res: Response, next: NextFunction) =
 passesRouter.post('/public/indore/register', publicRegistrationLimit, publicRegister)
 passesRouter.post('/public/events/:slug/register', publicRegistrationLimit, publicRegister)
 
+const publicRegisterGroup = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const input = visitorRegistrationGroupSchema.parse(req.body)
+    const attendees = input.attendees.map((attendee) => ({
+      ...attendee,
+      email: attendee.email.trim().toLowerCase(),
+    }))
+    const emails = attendees.map((attendee) => attendee.email)
+    const placeholders = emails.map(() => '?').join(',')
+    const eventSlug = typeof req.params.slug === 'string' ? req.params.slug : indoreEventSlug
+    const challengeRecords = await withTransaction(async (connection) => {
+      const [eventRows] = await connection.query<any[]>(`SELECT e.id,e.title
+        FROM events e WHERE e.slug=? AND ${openEventWhere} LIMIT 1 FOR UPDATE`, [eventSlug])
+      const event = eventRows[0]
+      if (!event) return { status: 409 as const, error: 'Visitor pass registration is not open for this exhibition right now.' }
+
+      const [configRows] = await connection.query<any[]>(
+        'SELECT pass_mode passMode FROM event_pass_configs WHERE event_id=? FOR UPDATE',
+        [event.id],
+      )
+      const passMode = configRows[0]?.passMode ?? 'BOTH'
+      if ((passMode === 'FREE' && input.passPlan !== 'FREE') || (passMode === 'PAID' && input.passPlan !== 'PAID')) {
+        return { status: 409 as const, error: 'This pass plan is not currently offered for the selected exhibition.' }
+      }
+
+      const [recentRows] = await connection.query<any[]>(`SELECT id FROM visitor_registration_challenges
+        WHERE email IN (${placeholders}) AND event_id=? AND consumed_at IS NULL
+          AND created_at>DATE_SUB(NOW(),INTERVAL 1 MINUTE)
+        LIMIT 1 FOR UPDATE`, [...emails, event.id])
+      if (recentRows.length) {
+        return { status: 429 as const, error: 'A verification code was already requested. Please wait a minute before trying again.' }
+      }
+
+      await connection.query(`UPDATE visitor_registration_challenges SET consumed_at=NOW()
+        WHERE email IN (${placeholders}) AND event_id=? AND consumed_at IS NULL`, [...emails, event.id])
+      await connection.query('DELETE FROM visitor_registration_challenges WHERE expires_at<DATE_SUB(NOW(),INTERVAL 1 DAY) LIMIT 500')
+
+      const records = attendees.map((attendee) => ({
+        ...attendee,
+        id: crypto.randomUUID(),
+        code: otpCode(),
+        expiresAt: otpExpiry(),
+      }))
+      for (const attendee of records) {
+        await connection.query(`INSERT INTO visitor_registration_challenges
+          (id,event_id,email,full_name,phone,city,state,attending_as,marketing_consent,
+            pass_tier,preferred_visit_day,quantity,code_hash,expires_at)
+          VALUES (?,?,?,?,?,?,?,?,?,?,NULL,1,?,?)`,
+        [attendee.id, event.id, attendee.email, attendee.fullName, attendee.phone, input.city, input.state || null,
+          input.attendingAs, input.marketingConsent, input.passPlan, hashOtp(attendee.code), attendee.expiresAt])
+      }
+      return { status: 202 as const, eventTitle: event.title, records }
+    })
+
+    if (challengeRecords.status !== 202) {
+      return res.status(challengeRecords.status).json({ error: challengeRecords.error })
+    }
+
+    const deliveries = await Promise.all(challengeRecords.records.map(async (attendee) => ({
+      id: attendee.id,
+      delivery: await queueEmail(attendee.email, 'Verify your Haat of Art visitor pass',
+        `Your verification code is ${attendee.code}. It expires in 5 minutes. Enter it on the registration page to confirm your individual visitor pass.`,
+        { whatsappPhone: attendee.phone }),
+    })))
+    const failedDeliveries = deliveries.filter(({ delivery }) => !delivery.delivered)
+    if (failedDeliveries.length) {
+      const ids = challengeRecords.records.map(({ id }) => id)
+      await pool.query(`DELETE FROM visitor_registration_challenges WHERE id IN (${ids.map(() => '?').join(',')})`, ids)
+      console.error('Visitor pass verification email could not be delivered for every attendee', {
+        failedCount: failedDeliveries.length,
+        reasons: failedDeliveries.map(({ delivery }) => delivery.reason),
+      })
+      return res.status(503).json({ error: 'We could not send every verification code. Please try again later.' })
+    }
+
+    res.status(202).json({
+      verificationRequired: true,
+      attendees: challengeRecords.records.map(({ email }) => ({ email })),
+      eventTitle: challengeRecords.eventTitle,
+      message: `A 6-digit verification code was sent to each attendee's email.`,
+    })
+  } catch (error) {
+    next(error)
+  }
+}
+passesRouter.post('/public/events/:slug/register-group', publicRegistrationLimit, publicGroupRegistrationLimit, publicRegisterGroup)
+
 const publicVerify = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const input = z.object({
@@ -169,7 +264,7 @@ const publicVerify = async (req: Request, res: Response, next: NextFunction) => 
     const eventSlug = typeof req.params.slug === 'string' ? req.params.slug : indoreEventSlug
     const result = await withTransaction(async (connection) => {
       const [eventRows] = await connection.query<any[]>(`SELECT e.id,e.slug,e.title,e.city,e.state,e.venue,
-        e.starts_at startsAt,DATE_FORMAT(e.starts_at,'%Y-%m-%d') startsDate,e.ends_at endsAt
+        e.starts_at startsAt,e.ends_at endsAt
         FROM events e WHERE e.slug=? AND ${openEventWhere} FOR UPDATE`, [eventSlug])
       const event = eventRows[0]
       if (!event) {
@@ -197,7 +292,7 @@ const publicVerify = async (req: Request, res: Response, next: NextFunction) => 
 
       const passTier: 'FREE' | 'PAID' = challenge.passTier === 'PAID' ? 'PAID' : 'FREE'
       const quantity = Number(challenge.quantity)
-      const preferredVisitDay = challenge.preferredVisitDay || event.startsDate
+      const preferredVisitDay = challenge.preferredVisitDay || null
       if (!Number.isInteger(quantity) || quantity < 1 || quantity > 10) {
         return { status: 400 as const, error: 'The requested pass quantity is invalid. Request a new verification code and try again.' }
       }
@@ -208,12 +303,6 @@ const publicVerify = async (req: Request, res: Response, next: NextFunction) => 
       if ((config.passMode === 'FREE' && passTier !== 'FREE') || (config.passMode === 'PAID' && passTier !== 'PAID')) {
         return { status: 409 as const, error: 'This pass plan is no longer offered for the selected exhibition. Request a new code to choose another plan.' }
       }
-      const [dateRows] = await connection.query<any[]>(`SELECT (? BETWEEN DATE(starts_at) AND DATE(ends_at)) validDay
-        FROM events WHERE id=?`, [preferredVisitDay, event.id])
-      if (!Number(dateRows[0]?.validDay)) {
-        return { status: 400 as const, error: 'Choose a visit day within the exhibition dates and request a new verification code.' }
-      }
-
       const [profileRows] = await connection.query<any[]>('SELECT id FROM visitor_profiles WHERE email=? FOR UPDATE', [email])
       const profileId = profileRows[0]?.id ?? crypto.randomUUID()
       const [registrationRows] = await connection.query<any[]>(`SELECT r.id registrationId,r.status,
@@ -227,6 +316,15 @@ const publicVerify = async (req: Request, res: Response, next: NextFunction) => 
       }
       if (registration?.checkedIn) {
         return { status: 409 as const, error: 'This registration has already been used. Please contact the event team for help.' }
+      }
+
+      const [registeredPhoneRows] = await connection.query<any[]>(`SELECT vp.phone FROM event_registrations r
+        JOIN visitor_profiles vp ON vp.id=r.visitor_id
+        WHERE r.event_id=? AND r.status='REGISTERED' AND vp.email<>? AND vp.phone IS NOT NULL
+        FOR UPDATE`, [event.id, email])
+      const phoneDigits = String(challenge.phone).replace(/\D/g, '')
+      if (registeredPhoneRows.some((row) => String(row.phone).replace(/\D/g, '') === phoneDigits)) {
+        return { status: 409 as const, error: 'This mobile number is already registered for another attendee at this exhibition.' }
       }
 
       const capacityValue = passTier === 'FREE' ? config.freeCapacity : config.paidCapacity
@@ -256,7 +354,7 @@ const publicVerify = async (req: Request, res: Response, next: NextFunction) => 
       const passCode = makePassCode()
       const reference = newReferenceCode()
       const qrData = referenceQrValue(reference)
-      const paymentStatus = passTier === 'FREE' ? 'NOT_REQUIRED' : 'PENDING'
+      const paymentStatus: 'NOT_REQUIRED' | 'PENDING' = passTier === 'FREE' ? 'NOT_REQUIRED' : 'PENDING'
       if (registration) {
         await connection.query(`UPDATE event_registrations SET status='REGISTERED',visitor_state=?,visitor_city=?,
           pass_tier=?,quantity=?,preferred_visit_day=?,payment_status=?,pass_code=? WHERE id=?`,
@@ -283,6 +381,7 @@ const publicVerify = async (req: Request, res: Response, next: NextFunction) => 
       return {
         status: 200 as const,
         phone: challenge.phone,
+        fullName: challenge.fullName,
         pass: {
           passId,
           eventId: event.id,
@@ -306,11 +405,24 @@ const publicVerify = async (req: Request, res: Response, next: NextFunction) => 
     if (!result.pass) return res.status(result.status).json({ error: result.error })
     const paymentNote = result.pass.paymentStatus === 'PENDING'
       ? 'This VIP reservation is pending payment. Payment collection is not enabled yet, so the QR is not valid for entry until payment is confirmed.'
-      : 'Your free visitor pass is confirmed.'
+      : result.pass.passTier === 'FREE' ? 'Your free visitor pass is confirmed.' : 'Your VIP visitor pass is confirmed.'
     const passUrl = `${process.env.FRONTEND_ORIGIN ?? 'http://localhost:3000'}/visitor/pass/${encodeURIComponent(result.pass.qrData)}`
-    const emailDelivery = await queueEmail(email, 'Your Haat of Art visitor pass',
-      `${paymentNote}\n\nPass ID: ${result.pass.passCode}\nExhibition: ${result.pass.eventTitle}\nVisit day: ${result.pass.preferredVisitDay}\nNumber of passes: ${result.pass.quantity}\nView your digital pass: ${passUrl}`,
-      { whatsappPhone: result.phone })
+    const visitorEmail = buildVisitorPassEmail({
+      fullName: result.fullName,
+      eventTitle: result.pass.eventTitle,
+      startsAt: result.pass.startsAt,
+      endsAt: result.pass.endsAt,
+      city: result.pass.city,
+      venue: result.pass.venue,
+      passCode: result.pass.passCode,
+      qrData: result.pass.qrData,
+      passUrl,
+      passTier: result.pass.passTier,
+      paymentStatus: result.pass.paymentStatus,
+      quantity: result.pass.quantity,
+    })
+    const emailDelivery = await queueEmail(email, visitorEmail.subject, visitorEmail.text,
+      { whatsappPhone: result.phone, html: visitorEmail.html })
     if (!emailDelivery.delivered) {
       console.error('Visitor pass confirmation email could not be delivered', { reason: emailDelivery.reason })
     }

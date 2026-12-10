@@ -1,4 +1,5 @@
 import Constants from 'expo-constants';
+import { isRunningInExpoGo } from 'expo';
 import * as Notifications from 'expo-notifications';
 import * as SecureStore from 'expo-secure-store';
 import * as TaskManager from 'expo-task-manager';
@@ -47,7 +48,7 @@ function expoProjectId() {
 
 export async function registerPushDevice(userId: string, requestPermission: boolean) {
   if (Platform.OS === 'web') throw new Error('Push notifications are available in the Android and iOS app.');
-  if (isAndroidExpoGo(Platform.OS, Constants.appOwnership)) {
+  if (isAndroidExpoGo(Platform.OS, isRunningInExpoGo())) {
     throw new Error('Remote push notifications require an Android development build. Expo Go supports local reminders only.');
   }
   if (!requestPermission && (await SecureStore.getItemAsync(pushEnabledKey)) !== 'true') return false;

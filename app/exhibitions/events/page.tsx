@@ -3,7 +3,7 @@ import { ArrowRight, CalendarDays, MapPin, Sparkles, TicketCheck } from 'lucide-
 import { PublicShell } from '@/components/public-shell'
 import { apiBaseUrl, getEvents, getShell, type PublicEvent } from '@/lib/api'
 
-export const revalidate = 30
+export const revalidate = 5
 export const metadata = { title: 'Exhibitions & Events · The Haat of Art', alternates: { canonical: '/exhibitions/events' } }
 
 function dateRange(startsAt: string, endsAt: string) {

@@ -1,9 +1,8 @@
 import { PublicShell } from '@/components/public-shell'
 import { ContactConcierge } from '@/components/contact-concierge'
-import { ContactIntro } from '@/components/contact-intro'
 import { apiBaseUrl, getContactSettings, getHomepageMedia, getShell } from '@/lib/api'
 
-export const revalidate = 30
+export const revalidate = 5
 export const metadata = { title: 'Contact The Haat of Art – Stalls, Collaborations & Enquiries', description: 'Contact The Haat of Art for stall bookings, artist collaborations, sponsorship and partnership enquiries.', alternates: { canonical: '/contact' } }
 
 export default async function ContactPage() {
@@ -35,16 +34,14 @@ export default async function ContactPage() {
 
   return (
     <PublicShell {...shell}>
-      <ContactIntro />
       <div className="ct-page">
         <section className="ct-hero">
           <div className="ct-hero-copy">
-            <p className="public-kicker">Say hello · Indore · Mumbai · Online</p>
             <h1>{value('contactHeroTitle', "Let's talk about")} <em>{value('contactHeroAccent', 'art.')}</em></h1>
             <p className="ct-hero-intro">{value('contactHeroIntro', 'For stall bookings, artist collaborations, partnerships, or questions about an upcoming exhibition, send our team a message.')}</p>
             <div className="ct-ctas">
               <a href="#enquiry-form">Send an enquiry ↓</a>
-              <a href="/exhibitions">Book a stall</a>
+              <a href="/book-your-stall">Book a stall</a>
               <a href="/artists">Artist collaborations</a>
               <a href="#enquiry-form">Partnerships</a>
             </div>

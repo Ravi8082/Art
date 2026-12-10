@@ -6,7 +6,6 @@ import { useMemo, useState } from 'react'
 import type { DirectoryArtist } from '@/lib/booking-server'
 
 const categories = ['All Artists', 'Acrylic & Oil', 'Watercolor', 'Mixed Media', 'Charcoal & Ink', 'Sculpture', 'Folk & Heritage'] as const
-const initialArtistCount = 6
 
 function matchesCategory(medium: string, category: (typeof categories)[number]) {
   const normalized = medium.toLowerCase()
@@ -23,7 +22,6 @@ export function ArtistDirectory({ artists }: { artists: DirectoryArtist[] }) {
   const [category, setCategory] = useState<(typeof categories)[number]>('All Artists')
   const [city, setCity] = useState('All Cities')
   const [search, setSearch] = useState('')
-  const [showAll, setShowAll] = useState(false)
   const [favoriteIds, setFavoriteIds] = useState<string[]>([])
   const cities = useMemo(() => [...new Set(artists.map((artist) => artist.city).filter(Boolean))].sort((a, b) => a.localeCompare(b)), [artists])
   const filtersActive = category !== 'All Artists' || city !== 'All Cities' || Boolean(search.trim())
@@ -36,14 +34,12 @@ export function ArtistDirectory({ artists }: { artists: DirectoryArtist[] }) {
         .some((value) => value.toLocaleLowerCase().includes(query))
     })
   }, [artists, category, city, search])
-  const isExpanded = filtersActive || showAll
-  const displayedArtists = isExpanded ? visibleArtists : visibleArtists.slice(0, initialArtistCount)
+  const displayedArtists = visibleArtists
 
   function clearFilters() {
     setCategory('All Artists')
     setCity('All Cities')
     setSearch('')
-    setShowAll(false)
   }
 
   function toggleFavorite(artistId: string) {
@@ -112,7 +108,6 @@ export function ArtistDirectory({ artists }: { artists: DirectoryArtist[] }) {
                       <p className="ad-specialty">{artist.specialty}</p>
                       <div className="ad-card-footer">
                         <span>{artist.artworkCount} Exhibited Works</span>
-                        <span className="ad-portfolio">View Artist Profile <span aria-hidden="true">→</span></span>
                       </div>
                     </div>
                   </Link>
@@ -120,16 +115,6 @@ export function ArtistDirectory({ artists }: { artists: DirectoryArtist[] }) {
               )
             })}
           </div>
-          {!filtersActive && visibleArtists.length > initialArtistCount && (
-            <button
-              type="button"
-              className="ad-view-all"
-              aria-expanded={showAll}
-              onClick={() => setShowAll((expanded) => !expanded)}
-            >
-              {showAll ? `Show Featured ${initialArtistCount} Artists ↑` : `Explore All ${artists.length} Roster Artists ↓`}
-            </button>
-          )}
         </>
       ) : <p className="ad-empty">No artists match those filters. Try another medium, city or search.</p>}
     </>

@@ -33,14 +33,16 @@ export function AboutTeamCarousel({ members, apiBaseUrl }: {
   }, [selectedMember])
 
   const selectedPhoto = selectedMember ? getPhotoUrl(selectedMember.photoUrl, apiBaseUrl) : null
-  const featuredMembers = members
-    .filter((member) => member.isFeaturedMentor || /founder/i.test(member.role || member.designation))
-    .sort((a, b) => {
-      const priority = (member: AboutTeamMember) => member.isFeaturedMentor ? 0 : /founder\s*&\s*ceo/i.test(member.role) ? 1 : 2
-      return priority(a) - priority(b) || a.sortOrder - b.sortOrder
-    })
-  const featuredIds = new Set(featuredMembers.map((member) => member.id))
-  const coreMembers = members.filter((member) => !featuredIds.has(member.id))
+  const orderedMembers = [...members].sort((a, b) => {
+    const priority = (member: AboutTeamMember) => {
+      const role = `${member.badgeLabel} ${member.role} ${member.designation}`.toLowerCase()
+      if (member.isFeaturedMentor || /\bmentor\b/.test(role)) return 0
+      if (/founder\s*&\s*ceo|founder.*ceo/.test(role)) return 1
+      if (/co[\s-]?founder/.test(role)) return 2
+      return 3
+    }
+    return priority(a) - priority(b) || a.sortOrder - b.sortOrder
+  })
 
   function renderMembers(teamMembers: AboutTeamMember[]) {
     return (
@@ -85,16 +87,10 @@ export function AboutTeamCarousel({ members, apiBaseUrl }: {
 
   return (
     <>
-      {featuredMembers.length > 0 && (
+      {orderedMembers.length > 0 && (
         <section className="about-ref-leadership-group" aria-labelledby="about-ref-featured-leadership">
           <h3 id="about-ref-featured-leadership">Featured Mentor &amp; Founders</h3>
-          {renderMembers(featuredMembers)}
-        </section>
-      )}
-      {coreMembers.length > 0 && (
-        <section className="about-ref-leadership-group" aria-labelledby="about-ref-core-leadership">
-          <h3 id="about-ref-core-leadership">Leadership &amp; Core Team</h3>
-          {renderMembers(coreMembers)}
+          {renderMembers(orderedMembers)}
         </section>
       )}
 

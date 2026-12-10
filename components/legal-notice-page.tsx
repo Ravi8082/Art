@@ -1,9 +1,10 @@
 import Link from 'next/link'
+import { PrivacyConsentLink } from '@/components/privacy-consent-link'
 
 const notices = {
   privacy: {
     title: 'Privacy Policy',
-    copy: 'Optional first-party analytics is off until you allow it in Privacy settings. If enabled, we record a random browser ID, traffic source, visited public pages and basic link/form actions for up to 90 days; our analytics database does not store raw IP addresses or form contents. Meta advertising is a separate choice and remains off unless you allow it. When enabled and configured, Meta may receive page-view and lead events and browser/network information, including IP address, to measure ads and build retargeting audiences; contact details and form contents are not sent to Meta. Contact-form details are used to answer your enquiry. Exhibition emails and WhatsApp promotions are optional, use separate checkboxes, and can be declined. You can change analytics and Meta choices in Privacy settings. This summary is not a complete legal notice; contact our team with privacy questions.',
+    copy: 'Optional first-party analytics and Meta advertising are off until you choose Allow all in the consent prompt. Allow all enables a random browser ID, traffic sources, public-page visits and basic link/form actions for up to 90 days; our analytics database does not store raw IP addresses or form contents. When enabled and configured, Meta may receive page-view and lead events plus browser/network information, including IP address, to measure ads and build retargeting audiences; contact details and form contents are not sent to Meta. Choose Necessary only to keep optional analytics and advertising off. Contact-form details are used to answer your enquiry. Exhibition emails and WhatsApp promotions are optional, use separate checkboxes, and can be declined. You can update your choice from this page. This summary is not a complete legal notice; contact our team with privacy questions.',
   },
   terms: {
     title: 'Terms & Conditions',
@@ -18,6 +19,7 @@ export function LegalNoticePage({ kind }: { kind: keyof typeof notices }) {
       <span className="th-eyebrow">Legal information</span>
       <h1 id="legal-notice-title">{notice.title}</h1>
       <p>{notice.copy}</p>
+      {kind === 'privacy' && <PrivacyConsentLink />}
       <Link href="/contact">Contact our team</Link>
     </section>
   )

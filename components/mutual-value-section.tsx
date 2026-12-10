@@ -14,14 +14,16 @@ export function MutualValueSection({
   title = 'Built for Artists, Partners & Collectors',
   subtitle = 'Clear value for every participant—and a sustainable model that keeps the focus on art.',
   cards = homepageCards,
+  variant = 'default',
 }: {
   kicker?: string
   title?: string
   subtitle?: string
   cards?: AboutEcosystemCard[]
+  variant?: 'default' | 'home'
 }) {
   return (
-    <section className="mutual-value-section" aria-labelledby="mutual-value-title">
+    <section className={`mutual-value-section${variant === 'home' ? ' mutual-value-section--home' : ''}`} aria-labelledby="mutual-value-title">
       <header className="mutual-value-heading">
         <p className="mutual-value-eyebrow">{kicker}</p>
         <h2 id="mutual-value-title">{title}</h2>

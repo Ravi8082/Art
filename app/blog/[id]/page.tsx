@@ -6,7 +6,7 @@ import { apiBaseUrl, formatDate, getBlogPost, getShell } from '@/lib/api'
 import { PublicShell } from '@/components/public-shell'
 import { isPlaceholderContent } from '@/lib/content-quality'
 
-export const revalidate = 30
+export const revalidate = 5
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const { id } = await params

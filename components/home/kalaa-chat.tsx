@@ -284,7 +284,6 @@ export function KalaaChat({
               </button>
               {showMenu && <div className="kalaa-menu">
                 <button type="button" onClick={changeDetails}>Change Details</button>
-                <button type="button" onClick={() => { setShowMenu(false); onReplayIntro() }}>Replay 3D Welcome</button>
               </div>}
             </div>
           )}
